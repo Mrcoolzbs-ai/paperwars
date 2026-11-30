@@ -1725,7 +1725,10 @@
     const currentRole = state.campaignPlayers.find((player) => player.isSelf)?.role || 'member';
     const roleLabels = { owner: 'Владелец', admin: 'Администратор', member: 'Участник' };
     host.classList.remove('hidden');
-    host.innerHTML = '<span class="campaign-roster-label">ИГРОКИ МИРА</span>' +
+    const auditControl = currentRole === 'owner' || currentRole === 'admin'
+      ? '<button class="campaign-roster-action campaign-audit-button" type="button" data-campaign-audit>Журнал действий</button>'
+      : '';
+    host.innerHTML = '<span class="campaign-roster-label">ИГРОКИ МИРА</span>' + auditControl +
       state.campaignPlayers.map((player) => {
         const actions = [];
         if (currentRole === 'owner' && !player.isSelf && player.role !== 'owner') {
@@ -5538,6 +5541,41 @@
     });
 
     $('#campaign-roster').addEventListener('click', async (event) => {
+      const auditButton = event.target.closest('[data-campaign-audit]');
+      if (auditButton && state.campaign) {
+        auditButton.disabled = true;
+        try {
+          const data = await request('/campaigns/' + encodeURIComponent(state.campaign.id) + '/audit');
+          const actionLabels = {
+            'campaign.created': 'Кампания создана',
+            'member.joined': 'Игрок вступил в кампанию',
+            'member.left': 'Игрок покинул кампанию',
+            'member.removed': 'Игрок исключён',
+            'member.role_changed': 'Изменена роль участника',
+            'ownership.transferred': 'Передано владение кампанией',
+            'invitation.created': 'Отправлено приглашение',
+            'invitation.cancelled': 'Приглашение отозвано',
+            'invitation.accepted': 'Приглашение принято',
+            'invitation.declined': 'Приглашение отклонено',
+          };
+          const entries = Array.isArray(data?.entries) ? data.entries.slice(0, 20) : [];
+          const report = entries.map((entry) => {
+            const actor = entry.actorDisplayName || 'Системное действие';
+            const target = entry.targetDisplayName ? ' → ' + entry.targetDisplayName : '';
+            const when = new Date(entry.createdAt).toLocaleString('ru-RU');
+            const details = entry.action === 'member.role_changed' && entry.details
+              ? ' (' + entry.details.from + ' → ' + entry.details.to + ')'
+              : '';
+            return when + ' — ' + actor + target + ': ' + (actionLabels[entry.action] || entry.action) + details;
+          });
+          window.alert('Журнал действий кампании — последние события\n\n' + (report.join('\n\n') || 'Записей пока нет.'));
+        } catch (error) {
+          showToast(userErrorMessage(error) || 'Не удалось загрузить журнал действий.', true);
+        } finally {
+          auditButton.disabled = false;
+        }
+        return;
+      }
       const actionButton = event.target.closest('[data-member-action]');
       if (actionButton) {
         const campaignId = state.campaign?.id;
