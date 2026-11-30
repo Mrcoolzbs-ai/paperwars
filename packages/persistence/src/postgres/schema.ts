@@ -951,9 +951,7 @@ export const userRoleAuditLogs = pgTable(
     targetUserId: uuid('target_user_id').references(() => users.id, { onDelete: 'set null' }),
     previousRole: text('previous_role').notNull(),
     newRole: text('new_role').notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
-      .notNull()
-      .defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
     index('user_role_audit_logs_target_created_idx').on(
