@@ -63,10 +63,5 @@ jobs:
         run: pnpm lint
       - name: Format check
         run: pnpm format:check
-      - name: Temporary format diagnostics
-        if: always()
-        run: |
-          pnpm exec prettier --write apps/api/src/app.ts packages/persistence/src/postgres/schema.ts tests/smoke/api-auth.test.ts
-          git diff -- apps/api/src/app.ts packages/persistence/src/postgres/schema.ts tests/smoke/api-auth.test.ts
       - name: Tests
         run: pnpm --filter @paper-wars/tests test
