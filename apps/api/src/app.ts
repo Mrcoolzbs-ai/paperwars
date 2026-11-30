@@ -195,9 +195,11 @@ function sendAuthError(error: unknown, reply: FastifyReply): unknown {
         ? 503
         : error.code === 'ADMIN_CODE_RATE_LIMITED'
           ? 429
-          : error.code === 'ADMIN_NOT_FOUND'
+          : error.code === 'ADMIN_NOT_FOUND' || error.code === 'ADMIN_OWNER_REQUIRED'
             ? 403
-            : 400;
+            : error.code === 'ADMIN_ROLE_PROTECTED'
+              ? 409
+              : 400;
     return reply.code(status).send({ error: error.code, message: error.message });
   }
   const messages: Record<string, string> = {
@@ -1006,6 +1008,33 @@ function registerAdminRoutes(
       return sendAuthError(error, reply);
     }
   });
+
+  app.get<{ Params: { userId: string } }>(
+    '/admin/users/:userId/role',
+    async (request, reply) => {
+      try {
+        const user = await authService.authenticateAccessToken(getBearerToken(request));
+        const role = await adminService.getUserRole(user.id, request.params.userId);
+        return reply.send({ role });
+      } catch (error) {
+        return sendAuthError(error, reply);
+      }
+    },
+  );
+
+  app.patch<{ Params: { userId: string } }>(
+    '/admin/users/:userId/role',
+    async (request, reply) => {
+      try {
+        const user = await authService.authenticateAccessToken(getBearerToken(request));
+        const body = asRecord(request.body);
+        const role = await adminService.setUserRole(user.id, request.params.userId, body['role']);
+        return reply.send({ role });
+      } catch (error) {
+        return sendAuthError(error, reply);
+      }
+    },
+  );
 
   app.patch<{ Params: { userId: string } }>('/admin/users/:userId', async (request, reply) => {
     try {
