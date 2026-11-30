@@ -6,7 +6,6 @@ import {
   createCampaignService,
   hashPassword,
   AuthValidationError,
-  CampaignManagementError,
   EmailAlreadyRegisteredError,
   InvalidCredentialsError,
   InvalidRefreshTokenError,
