@@ -89,6 +89,45 @@ async function appendCampaignAudit(
   );
 }
 
+async function cancelPendingCampaignInvitationsForMember(
+  client: PoolClient,
+  input: {
+    readonly campaignId: string;
+    readonly memberUserId: string;
+    readonly actorUserId: string;
+    readonly reason: 'member_left' | 'member_removed';
+  },
+): Promise<void> {
+  const result = await client.query<{
+    readonly id: string;
+    readonly inviter_user_id: string;
+    readonly invitee_user_id: string;
+  }>(
+    `UPDATE campaign_invitations
+     SET status = 'cancelled',
+         updated_at = clock_timestamp(),
+         responded_at = clock_timestamp()
+     WHERE campaign_id = $1
+       AND status = 'pending'
+       AND (inviter_user_id = $2 OR invitee_user_id = $2)
+     RETURNING id, inviter_user_id, invitee_user_id`,
+    [input.campaignId, input.memberUserId],
+  );
+  for (const invitation of result.rows) {
+    const targetUserId =
+      invitation.inviter_user_id === input.memberUserId
+        ? invitation.invitee_user_id
+        : invitation.inviter_user_id;
+    await appendCampaignAudit(client, {
+      campaignId: input.campaignId,
+      actorUserId: input.actorUserId,
+      targetUserId,
+      action: 'invitation.cancelled',
+      details: { invitationId: invitation.id, reason: input.reason },
+    });
+  }
+}
+
 export interface CampaignServiceOptions {
   readonly pool: Pool;
   readonly keyProvider: SeedKeyProvider;
@@ -608,6 +647,12 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
           'DELETE FROM campaign_spawn_reservations WHERE campaign_id = $1 AND user_id = $2',
           [campaignId, userId],
         );
+        await cancelPendingCampaignInvitationsForMember(client, {
+          campaignId,
+          memberUserId: userId,
+          actorUserId: userId,
+          reason: 'member_left',
+        });
         await appendCampaignAudit(client, {
           campaignId,
           actorUserId: userId,
@@ -781,6 +826,12 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
           'DELETE FROM campaign_spawn_reservations WHERE campaign_id = $1 AND user_id = $2',
           [campaignId, memberUserId],
         );
+        await cancelPendingCampaignInvitationsForMember(client, {
+          campaignId,
+          memberUserId,
+          actorUserId,
+          reason: 'member_removed',
+        });
         await appendCampaignAudit(client, {
           campaignId,
           actorUserId,
