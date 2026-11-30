@@ -6,6 +6,7 @@ import {
   createCampaignService,
   hashPassword,
   AuthValidationError,
+  CampaignManagementError,
   EmailAlreadyRegisteredError,
   InvalidCredentialsError,
   InvalidRefreshTokenError,
@@ -236,12 +237,16 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       expect(created.mapSeed).toBe('repeatable-world-test');
       expect(created.maxPlayers).toBe(12);
 
-      const membership = await current.pool.query<{ status: string; country_id: string | null }>(
-        `SELECT status, country_id FROM campaign_memberships
+      const membership = await current.pool.query<{
+        status: string;
+        country_id: string | null;
+        role: string;
+      }>(
+        `SELECT status, country_id, role FROM campaign_memberships
              WHERE campaign_id = $1 AND user_id = $2`,
         [created.id, user.user.id],
       );
-      expect(membership.rows[0]).toEqual({ status: 'active', country_id: null });
+      expect(membership.rows[0]).toEqual({ status: 'active', country_id: null, role: 'owner' });
 
       const seedRow = await current.pool.query<{
         status: string;
@@ -265,6 +270,99 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       expect(summaries[0]?.playerCount).toBe(1);
       expect(summaries[0]?.maxPlayers).toBe(12);
       expect(summaries[0]?.mapSeed).toBe('repeatable-world-test');
+    });
+
+    it('enforces campaign roles, ownership transfer, member removal and audited actions', async () => {
+      const current = getPersistence();
+      const auth = createAuthService({
+        pool: current.pool,
+        accessTokens: signer,
+        refreshTokenTtlSeconds: 3600,
+      });
+      const owner = await createEmailLoginUser(
+        auth,
+        current.pool,
+        `role-owner-${randomUUID()}@example.test`,
+        'role owner password secure',
+      );
+      const administrator = await createEmailLoginUser(
+        auth,
+        current.pool,
+        `role-admin-${randomUUID()}@example.test`,
+        'role admin password secure',
+      );
+      const member = await createEmailLoginUser(
+        auth,
+        current.pool,
+        `role-member-${randomUUID()}@example.test`,
+        'role member password secure',
+      );
+      const campaigns = createCampaignService({
+        pool: current.pool,
+        keyProvider,
+        rulesetVersion: 'baseline-v1',
+        rngVersion: 'rng-v1',
+      });
+      const created = await campaigns.createCampaign(owner.user.id, `role-model-${randomUUID()}`, {
+        mapWidth: 40,
+        mapHeight: 40,
+      });
+      await current.pool.query(
+        `INSERT INTO campaign_memberships (campaign_id, user_id, status, role)
+         VALUES ($1, $2, 'active', 'member'), ($1, $3, 'active', 'member')`,
+        [created.id, administrator.user.id, member.user.id],
+      );
+
+      await expect(
+        campaigns.listAuditLog(member.user.id, created.id),
+      ).rejects.toMatchObject({ code: 'CAMPAIGN_ROLE_FORBIDDEN' });
+      await expect(
+        campaigns.setMemberRole(administrator.user.id, created.id, member.user.id, 'admin'),
+      ).rejects.toMatchObject({ code: 'CAMPAIGN_ROLE_FORBIDDEN' });
+
+      await campaigns.setMemberRole(owner.user.id, created.id, administrator.user.id, 'admin');
+      expect(await campaigns.listAuditLog(administrator.user.id, created.id)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ action: 'campaign.created' }),
+          expect.objectContaining({ action: 'member.role_changed' }),
+        ]),
+      );
+      await campaigns.removeMember(administrator.user.id, created.id, member.user.id);
+      const removed = await current.pool.query<{ status: string; role: string }>(
+        `SELECT status, role FROM campaign_memberships
+         WHERE campaign_id = $1 AND user_id = $2`,
+        [created.id, member.user.id],
+      );
+      expect(removed.rows).toEqual([{ status: 'inactive', role: 'member' }]);
+
+      await expect(campaigns.leaveCampaign(owner.user.id, created.id)).rejects.toMatchObject({
+        code: 'CAMPAIGN_OWNER_MUST_TRANSFER',
+      });
+      await campaigns.transferOwnership(owner.user.id, created.id, administrator.user.id);
+      const roles = await current.pool.query<{ user_id: string; role: string }>(
+        `SELECT user_id, role FROM campaign_memberships
+         WHERE campaign_id = $1 AND user_id = ANY($2::uuid[])
+         ORDER BY user_id`,
+        [created.id, [owner.user.id, administrator.user.id]],
+      );
+      expect(roles.rows).toEqual(
+        expect.arrayContaining([
+          { user_id: owner.user.id, role: 'admin' },
+          { user_id: administrator.user.id, role: 'owner' },
+        ]),
+      );
+
+      await campaigns.leaveCampaign(owner.user.id, created.id);
+      const audit = await campaigns.listAuditLog(administrator.user.id, created.id);
+      expect(audit.map((entry) => entry.action)).toEqual(
+        expect.arrayContaining([
+          'campaign.created',
+          'member.role_changed',
+          'member.removed',
+          'ownership.transferred',
+          'member.left',
+        ]),
+      );
     });
 
     it('enforces one player slot per 100 map cells and frees slots when a player leaves', async () => {
