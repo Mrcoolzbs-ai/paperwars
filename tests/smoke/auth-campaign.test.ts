@@ -312,9 +312,9 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         [created.id, administrator.user.id, member.user.id],
       );
 
-      await expect(
-        campaigns.listAuditLog(member.user.id, created.id),
-      ).rejects.toMatchObject({ code: 'CAMPAIGN_ROLE_FORBIDDEN' });
+      await expect(campaigns.listAuditLog(member.user.id, created.id)).rejects.toMatchObject({
+        code: 'CAMPAIGN_ROLE_FORBIDDEN',
+      });
       await expect(
         campaigns.setMemberRole(administrator.user.id, created.id, member.user.id, 'admin'),
       ).rejects.toMatchObject({ code: 'CAMPAIGN_ROLE_FORBIDDEN' });
