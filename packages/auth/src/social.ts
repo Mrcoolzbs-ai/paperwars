@@ -30,6 +30,7 @@ export interface FriendsDashboard {
 }
 
 export interface CampaignPlayerView extends PlayerSummary {
+  readonly role: 'owner' | 'admin' | 'member';
   readonly isSelf: boolean;
   readonly isFriend: boolean;
 }
@@ -195,6 +196,24 @@ async function transaction<T>(
   } finally {
     client.release();
   }
+}
+
+async function appendCampaignAudit(
+  client: PoolClient,
+  input: {
+    readonly campaignId: string;
+    readonly actorUserId: string | null;
+    readonly targetUserId?: string | null;
+    readonly action: string;
+    readonly details?: Readonly<Record<string, unknown>>;
+  },
+): Promise<void> {
+  await client.query(
+    `INSERT INTO campaign_audit_logs (
+       campaign_id, actor_user_id, target_user_id, action, details
+     ) VALUES ($1, $2, $3, $4, $5::jsonb)`,
+    [input.campaignId, input.actorUserId, input.targetUserId ?? null, input.action, JSON.stringify(input.details ?? {})],
+  );
 }
 
 async function lockUsersInOrder(
@@ -659,9 +678,10 @@ export function createSocialService(options: { readonly pool: Pool }): SocialSer
           'Only active campaign players can view the roster',
         );
       }
-      const result = await pool.query<PlayerRow & { readonly is_friend: boolean }>(
+      const result = await pool.query<PlayerRow & { readonly is_friend: boolean; readonly role: 'owner' | 'admin' | 'member' }>(
         `SELECT u.id, u.display_name, ${avatarUrlSql()} AS avatar_url,
                 ${vkProfileUrlSql()} AS vk_profile_url,
+                m.role,
                 u.id = $2::uuid AS is_self,
                 EXISTS (
                   SELECT 1 FROM user_friendships f
@@ -677,6 +697,7 @@ export function createSocialService(options: { readonly pool: Pool }): SocialSer
       );
       return result.rows.map((row) => ({
         ...projectPlayer(row),
+        role: row.role,
         isSelf: row.id === userId,
         isFriend: row.is_friend,
       }));
@@ -785,6 +806,12 @@ export function createSocialService(options: { readonly pool: Pool }): SocialSer
         );
         const id = inserted.rows[0]?.id;
         if (!id) throw new Error('Campaign invitation insert did not return an ID');
+        await appendCampaignAudit(client, {
+          campaignId,
+          actorUserId: inviterId,
+          targetUserId: inviteeId,
+          action: 'invitation.created',
+        });
         return { id, status: 'pending' as const };
       });
     },
@@ -900,6 +927,13 @@ export function createSocialService(options: { readonly pool: Pool }): SocialSer
            WHERE id = $1 AND campaign_id = $2`,
           [invitationId, campaignId],
         );
+        await appendCampaignAudit(client, {
+          campaignId,
+          actorUserId: userId,
+          targetUserId: null,
+          action: 'invitation.cancelled',
+          details: { invitationId },
+        });
       });
     },
 
@@ -1010,6 +1044,13 @@ export function createSocialService(options: { readonly pool: Pool }): SocialSer
              WHERE id = $1`,
             [invitationId],
           );
+          await appendCampaignAudit(client, {
+            campaignId: campaign.id,
+            actorUserId: userId,
+            targetUserId: userId,
+            action: 'invitation.declined',
+            details: { invitationId },
+          });
           return;
         }
         if (
@@ -1074,12 +1115,19 @@ export function createSocialService(options: { readonly pool: Pool }): SocialSer
             );
           }
           await client.query(
-            `INSERT INTO campaign_memberships (campaign_id, user_id, status, orders_confirmed)
-             VALUES ($1, $2, 'active', FALSE)
+            `INSERT INTO campaign_memberships (campaign_id, user_id, status, role, orders_confirmed)
+             VALUES ($1, $2, 'active', 'member', FALSE)
              ON CONFLICT (campaign_id, user_id) DO UPDATE
-             SET status = 'active', orders_confirmed = FALSE`,
+             SET status = 'active', role = 'member', orders_confirmed = FALSE`,
             [campaign.id, userId],
           );
+          await appendCampaignAudit(client, {
+            campaignId: campaign.id,
+            actorUserId: userId,
+            targetUserId: userId,
+            action: 'member.joined',
+            details: { invitationId },
+          });
         }
         await client.query(
           `UPDATE campaign_invitations
@@ -1087,6 +1135,13 @@ export function createSocialService(options: { readonly pool: Pool }): SocialSer
            WHERE id = $1`,
           [invitationId],
         );
+        await appendCampaignAudit(client, {
+          campaignId: campaign.id,
+          actorUserId: userId,
+          targetUserId: userId,
+          action: 'invitation.accepted',
+          details: { invitationId },
+        });
       });
     },
   };
