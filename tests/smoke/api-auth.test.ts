@@ -605,6 +605,207 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       expect(disabledSession.statusCode).toBe(401);
     });
 
+    it('grants owner through ADMIN_CODE and lets only owners manage server roles from player profiles', async () => {
+      const password = 'an api integration test password';
+      const ownerEmail = `platform-owner-${randomUUID()}@example.test`;
+      const adminEmail = `platform-admin-${randomUUID()}@example.test`;
+      const playerEmail = `platform-player-${randomUUID()}@example.test`;
+      const secondOwnerEmail = `platform-second-owner-${randomUUID()}@example.test`;
+      const ownerId = await createBackupAccount(persistence!.pool, ownerEmail, password);
+      const adminId = await createBackupAccount(persistence!.pool, adminEmail, password);
+      const playerId = await createBackupAccount(persistence!.pool, playerEmail, password);
+      const secondOwnerId = await createBackupAccount(
+        persistence!.pool,
+        secondOwnerEmail,
+        password,
+      );
+
+      const ownerLogin = await app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email: ownerEmail, password },
+      });
+      const adminLogin = await app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email: adminEmail, password },
+      });
+      const ownerHeaders = {
+        authorization: `Bearer ${ownerLogin.json<{ accessToken: string }>().accessToken}`,
+      };
+      const adminHeaders = {
+        authorization: `Bearer ${adminLogin.json<{ accessToken: string }>().accessToken}`,
+      };
+
+      const ownerGrant = await app.inject({
+        method: 'POST',
+        url: '/auth/admin-code',
+        headers: ownerHeaders,
+        payload: { code: 'paper-wars-test-super-code' },
+      });
+      expect(ownerGrant.statusCode).toBe(200);
+
+      const ownerProfile = await app.inject({
+        method: 'GET',
+        url: '/auth/profile',
+        headers: ownerHeaders,
+      });
+      expect(ownerProfile.json<{
+        profile: { isAdmin: boolean; isOwner: boolean; systemRole: string };
+      }>().profile).toMatchObject({
+        isAdmin: true,
+        isOwner: true,
+        systemRole: 'owner',
+      });
+
+      const roleBeforeGrant = await app.inject({
+        method: 'GET',
+        url: `/admin/users/${adminId}/role`,
+        headers: ownerHeaders,
+      });
+      expect(roleBeforeGrant.statusCode).toBe(200);
+      expect(roleBeforeGrant.json()).toEqual({ role: 'player' });
+
+      const assignAdmin = await app.inject({
+        method: 'PATCH',
+        url: `/admin/users/${adminId}/role`,
+        headers: ownerHeaders,
+        payload: { role: 'admin' },
+      });
+      expect(assignAdmin.statusCode).toBe(200);
+      expect(assignAdmin.json()).toEqual({ role: 'admin' });
+
+      const adminProfile = await app.inject({
+        method: 'GET',
+        url: '/auth/profile',
+        headers: adminHeaders,
+      });
+      expect(adminProfile.json<{
+        profile: {
+          isAdmin: boolean;
+          isOwner: boolean;
+          systemRole: string;
+          adminModeEnabled: boolean;
+        };
+      }>().profile).toMatchObject({
+        isAdmin: true,
+        isOwner: false,
+        systemRole: 'admin',
+        adminModeEnabled: true,
+      });
+      const adminTools = await app.inject({
+        method: 'GET',
+        url: '/admin/campaigns',
+        headers: adminHeaders,
+      });
+      expect(adminTools.statusCode).toBe(200);
+
+      const deniedRoleRead = await app.inject({
+        method: 'GET',
+        url: `/admin/users/${playerId}/role`,
+        headers: adminHeaders,
+      });
+      expect(deniedRoleRead.statusCode).toBe(403);
+      expect(deniedRoleRead.json<{ error: string }>().error).toBe('ADMIN_OWNER_REQUIRED');
+      const deniedRoleChange = await app.inject({
+        method: 'PATCH',
+        url: `/admin/users/${playerId}/role`,
+        headers: adminHeaders,
+        payload: { role: 'admin' },
+      });
+      expect(deniedRoleChange.statusCode).toBe(403);
+
+      const secondOwnerLogin = await app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email: secondOwnerEmail, password },
+      });
+      const secondOwnerHeaders = {
+        authorization: `Bearer ${secondOwnerLogin.json<{ accessToken: string }>().accessToken}`,
+      };
+      const secondOwnerGrant = await app.inject({
+        method: 'POST',
+        url: '/auth/admin-code',
+        headers: secondOwnerHeaders,
+        payload: { code: 'paper-wars-test-super-code' },
+      });
+      expect(secondOwnerGrant.statusCode).toBe(200);
+      const protectedOwnerRole = await app.inject({
+        method: 'PATCH',
+        url: `/admin/users/${secondOwnerId}/role`,
+        headers: ownerHeaders,
+        payload: { role: 'player' },
+      });
+      expect(protectedOwnerRole.statusCode).toBe(409);
+      expect(protectedOwnerRole.json<{ error: string }>().error).toBe('ADMIN_ROLE_PROTECTED');
+
+      const promoteOwnerFromProfile = await app.inject({
+        method: 'PATCH',
+        url: `/admin/users/${playerId}/role`,
+        headers: ownerHeaders,
+        payload: { role: 'owner' },
+      });
+      expect(promoteOwnerFromProfile.statusCode).toBe(400);
+      expect(promoteOwnerFromProfile.json<{ error: string }>().error).toBe('ADMIN_ROLE_INVALID');
+
+      const revokeAdmin = await app.inject({
+        method: 'PATCH',
+        url: `/admin/users/${adminId}/role`,
+        headers: ownerHeaders,
+        payload: { role: 'player' },
+      });
+      expect(revokeAdmin.statusCode).toBe(200);
+      expect(revokeAdmin.json()).toEqual({ role: 'player' });
+      const revokedProfile = await app.inject({
+        method: 'GET',
+        url: '/auth/profile',
+        headers: adminHeaders,
+      });
+      expect(revokedProfile.json<{ profile: { isAdmin: boolean; systemRole: string } }>().profile)
+        .toMatchObject({ isAdmin: false, systemRole: 'player' });
+      const deniedAfterRevoke = await app.inject({
+        method: 'GET',
+        url: '/admin/campaigns',
+        headers: adminHeaders,
+      });
+      expect(deniedAfterRevoke.statusCode).toBe(403);
+
+      const roleAudit = await persistence!.pool.query<{
+        actor_user_id: string;
+        target_user_id: string;
+        previous_role: string;
+        new_role: string;
+      }>(
+        `SELECT actor_user_id, target_user_id, previous_role, new_role
+         FROM user_role_audit_logs
+         WHERE target_user_id = ANY($1::uuid[])
+         ORDER BY created_at, id`,
+        [[adminId, secondOwnerId]],
+      );
+      expect(roleAudit.rows).toEqual(
+        expect.arrayContaining([
+          {
+            actor_user_id: ownerId,
+            target_user_id: adminId,
+            previous_role: 'player',
+            new_role: 'admin',
+          },
+          {
+            actor_user_id: ownerId,
+            target_user_id: adminId,
+            previous_role: 'admin',
+            new_role: 'player',
+          },
+          {
+            actor_user_id: secondOwnerId,
+            target_user_id: secondOwnerId,
+            previous_role: 'player',
+            new_role: 'owner',
+          },
+        ]),
+      );
+    });
+
     it('rate limits failed super-code attempts per user account', async () => {
       const email = `wrong-super-code-${randomUUID()}@example.test`;
       const password = 'an api integration test password';
