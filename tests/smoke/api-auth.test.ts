@@ -409,7 +409,7 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         payload: { code: 'paper-wars-test-super-code' },
       });
       expect(grant.statusCode).toBe(200);
-      expect(grant.json()).toEqual({ isAdmin: true });
+      expect(grant.json()).toEqual({ isAdmin: true, role: 'owner' });
       expect(grant.body).not.toContain('paper-wars-test-super-code');
 
       const profile = await app.inject({
