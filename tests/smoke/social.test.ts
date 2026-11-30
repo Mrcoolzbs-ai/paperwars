@@ -152,7 +152,7 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       expect(membership.rows[0]?.status).toBe('active');
     });
 
-    it('lists outgoing campaign invitations and lets only the sender revoke a pending invitation',, async () => {
+    it('lists outgoing campaign invitations and lets only the sender revoke a pending invitation', async () => {
       const auth = createAuthService({
         pool: getPool(),
         accessTokens,
@@ -209,7 +209,6 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       await expect(
         social.cancelCampaignInvitation(inviter.user.id, campaignId, invitation.id),
       ).rejects.toMatchObject({ code: 'CAMPAIGN_INVITATION_NOT_PENDING' });
-    },
     });
   },
 );
