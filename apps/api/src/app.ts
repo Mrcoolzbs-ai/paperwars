@@ -438,7 +438,7 @@ function registerAuthRoutes(
         const user = await authService.authenticateAccessToken(getBearerToken(request));
         const body = asRecord(request.body);
         await adminService.grantWithCode(user.id, body['code']);
-        return reply.send({ isAdmin: true });
+        return reply.send({ isAdmin: true, role: 'owner' });
       } catch (error) {
         return sendAuthError(error, reply);
       }
