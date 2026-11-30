@@ -1072,7 +1072,7 @@
     $('#profile-new-password').value = '';
     $('#profile-confirm-password').value = '';
     state.adminModeEnabled = profile.adminModeEnabled === true;
-    $('#admin-code-panel').classList.toggle('hidden', profile.isAdmin === true);
+    $('#admin-code-panel').classList.toggle('hidden', profile.systemRole === 'owner');
     $('#admin-tools-panel').classList.toggle('hidden', profile.isAdmin !== true);
     $('#admin-mode-toggle').textContent = state.adminModeEnabled
       ? 'Выключить инструменты администратора'
@@ -1447,8 +1447,8 @@
       });
       input.value = '';
       await loadProfile();
-      setMessage('#admin-code-message', 'Права администратора получены. Инструменты включены.', true);
-      showToast('Права администратора активированы.');
+      setMessage('#admin-code-message', 'Права владельца сервера получены. Инструменты включены.', true);
+      showToast('Роль владельца сервера активирована.');
     } catch (error) {
       setMessage('#admin-code-message', userErrorMessage(error));
     } finally {
@@ -1658,10 +1658,26 @@
     try {
       const data = await request('/players/' + encodeURIComponent(playerId));
       state.selectedPlayerProfile = data.profile;
+      if (
+        state.profile?.isOwner === true &&
+        state.adminModeEnabled === true &&
+        profileIdIsManageable(playerId)
+      ) {
+        try {
+          const roleData = await request('/admin/users/' + encodeURIComponent(playerId) + '/role');
+          state.selectedPlayerProfile.platformRole = roleData.role;
+        } catch {
+          state.selectedPlayerProfile.platformRole = null;
+        }
+      }
       renderSelectedPlayerProfile();
     } catch (error) {
       host.innerHTML = '<p class="form-message">' + escapeHtml(userErrorMessage(error)) + '</p>';
     }
+  }
+
+  function profileIdIsManageable(playerId) {
+    return typeof playerId === 'string' && playerId !== state.user?.id;
   }
 
   function renderSelectedPlayerProfile() {
@@ -1690,11 +1706,28 @@
     const vkLink = profile.vkProfileUrl
       ? '<a class="button button-outline" href="' + escapeHtml(profile.vkProfileUrl) + '" target="_blank" rel="noopener noreferrer">Открыть профиль ВК ↗</a>'
       : '<span class="player-status-pill">Профиль ВК не привязан</span>';
+    const platformRoleLabels = { owner: 'Владелец сервера', admin: 'Администратор', player: 'Игрок' };
+    let platformRoleControl = '';
+    if (
+      state.profile?.isOwner === true &&
+      state.adminModeEnabled === true &&
+      profileIdIsManageable(profile.id) &&
+      ['owner', 'admin', 'player'].includes(profile.platformRole)
+    ) {
+      platformRoleControl = profile.platformRole === 'owner'
+        ? '<section class="player-platform-role"><strong>Роль на сервере: Владелец</strong><small>Права владельца выдаются только через ADMIN_CODE и не меняются из профиля.</small></section>'
+        : '<section class="player-platform-role"><label for="selected-player-platform-role">Роль на сервере</label>' +
+          '<select id="selected-player-platform-role" class="player-platform-role-select">' +
+          '<option value="player"' + (profile.platformRole === 'player' ? ' selected' : '') + '>Игрок</option>' +
+          '<option value="admin"' + (profile.platformRole === 'admin' ? ' selected' : '') + '>Администратор</option>' +
+          '</select><button type="button" class="button button-outline" data-player-action="change-platform-role">Сохранить роль</button></section>';
+    }
     host.innerHTML =
       '<div class="player-public-profile"><div class="player-public-avatar">' + playerAvatarMarkup(profile) + '</div>' +
       '<h3>' + escapeHtml(profile.displayName) + '</h3>' +
       '<p class="muted">В друзьях: ' + (Number(profile.friendsCount) || 0) + '</p>' +
       '<div class="player-profile-actions">' + friendshipAction + vkLink + inviteAction + '</div>' +
+      platformRoleControl +
       '<small class="player-profile-date">В Paper Wars с ' + new Date(profile.createdAt).toLocaleDateString('ru-RU') + '</small></div>';
   }
 
@@ -2200,6 +2233,21 @@
           if (playerAction.dataset.playerAction === 'add-friend') await sendFriendRequest();
           if (playerAction.dataset.playerAction === 'remove-friend') await removeFriend();
           if (playerAction.dataset.playerAction === 'invite-campaign') await sendCampaignInvitation();
+          if (playerAction.dataset.playerAction === 'change-platform-role') {
+            const profile = state.selectedPlayerProfile;
+            const role = $('#selected-player-platform-role')?.value;
+            if (!profile || !['admin', 'player'].includes(role)) return;
+            if (profile.platformRole === 'admin' && role === 'player' &&
+                !window.confirm('Снять с игрока права администратора сервера?')) return;
+            playerAction.disabled = true;
+            const response = await request('/admin/users/' + encodeURIComponent(profile.id) + '/role', {
+              method: 'PATCH',
+              body: JSON.stringify({ role }),
+            });
+            profile.platformRole = response.role;
+            renderSelectedPlayerProfile();
+            showToast(role === 'admin' ? 'Игрок назначен администратором сервера.' : 'Права администратора сняты.');
+          }
         } catch (error) {
           setMessage('#players-modal-message', userErrorMessage(error));
         }
