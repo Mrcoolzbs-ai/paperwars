@@ -1622,6 +1622,26 @@
     ).join('');
   }
 
+  async function loadCampaignOutgoingInvitations(campaignId) {
+    const data = await request(
+      '/campaigns/' + encodeURIComponent(campaignId) + '/invitations/outgoing',
+    );
+    const host = $('#campaign-outgoing-invitations');
+    const invitations = data.invitations || [];
+    if (!invitations.length) {
+      host.innerHTML = '<p class="muted">Исходящих приглашений нет.</p>';
+      return;
+    }
+    host.innerHTML = invitations.map((item) =>
+      '<article class="campaign-invitation-card"><div class="campaign-invitation-from">' +
+      playerAvatarMarkup(item.invitee) +
+      '<span><strong>' + escapeHtml(item.invitee.displayName) + '</strong><small>Ожидает ответа</small></span></div>' +
+      '<div class="campaign-invitation-actions">' +
+      '<button type="button" class="button button-quiet button-small" data-campaign-outgoing-cancel data-invitation-id="' +
+      escapeHtml(item.id) + '">Отозвать</button></div></article>'
+    ).join('');
+  }
+
   async function searchPlayers(queryInput) {
     const query = String(queryInput || '').trim();
     if (query.length < 2) {
@@ -1722,9 +1742,16 @@
     setMessage('#players-modal-message', inviteCampaignId
       ? 'Найди игрока, открой его профиль и нажми «Пригласить в кампанию».'
       : '');
-    if (inviteCampaignId) await loadCampaignPlayers(inviteCampaignId);
+    $('#campaign-outgoing-wrap').classList.toggle('hidden', !inviteCampaignId);
     try {
-      await Promise.all([loadFriendsDashboard(), loadCampaignInvitations()]);
+      const tasks = [loadFriendsDashboard(), loadCampaignInvitations()];
+      if (inviteCampaignId) {
+        tasks.push(
+          loadCampaignPlayers(inviteCampaignId),
+          loadCampaignOutgoingInvitations(inviteCampaignId),
+        );
+      }
+      await Promise.all(tasks);
     } catch (error) {
       setMessage('#players-modal-message', userErrorMessage(error));
     }
@@ -2082,7 +2109,10 @@
       method: 'POST',
       body: JSON.stringify({ inviteeUserId: profile.id }),
     });
-    await loadCampaignPlayers(campaignId);
+    await Promise.all([
+      loadCampaignPlayers(campaignId),
+      loadCampaignOutgoingInvitations(campaignId),
+    ]);
     showToast('Приглашение в кампанию отправлено.');
   }
 
@@ -2119,6 +2149,17 @@
     showToast(accept ? 'Ты вступил в кампанию.' : 'Приглашение отклонено.');
   }
 
+  async function cancelCampaignInvitation(invitationId) {
+    const campaignId = state.socialInviteCampaignId;
+    if (!campaignId) return;
+    await request(
+      '/campaigns/' + encodeURIComponent(campaignId) + '/invitations/' + encodeURIComponent(invitationId),
+      { method: 'DELETE' },
+    );
+    await loadCampaignOutgoingInvitations(campaignId);
+    showToast('Приглашение отозвано.');
+  }
+
   function bindPlayerModalEvents() {
     const modal = $('#players-modal');
     modal.addEventListener('click', async (event) => {
@@ -2144,6 +2185,15 @@
           if (friendAction.dataset.friendAction === 'accept') await respondFriendRequest(friendAction.dataset.requestId, true);
           if (friendAction.dataset.friendAction === 'decline') await respondFriendRequest(friendAction.dataset.requestId, false);
           if (friendAction.dataset.friendAction === 'cancel') await cancelFriendRequest(friendAction.dataset.requestId);
+        } catch (error) {
+          setMessage('#players-modal-message', userErrorMessage(error));
+        }
+        return;
+      }
+      const outgoingInviteAction = event.target.closest('[data-campaign-outgoing-cancel]');
+      if (outgoingInviteAction) {
+        try {
+          await cancelCampaignInvitation(outgoingInviteAction.dataset.invitationId);
         } catch (error) {
           setMessage('#players-modal-message', userErrorMessage(error));
         }
