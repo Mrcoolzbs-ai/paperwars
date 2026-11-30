@@ -92,7 +92,7 @@ Stage 1.4 merged в `main` через PR #6. Чистый GitHub Actions CI на
 
 ## Оставшиеся ограничения
 
-- Invitations, participant management и полноценная role model.
+- Полное управление участниками и полноценная role model: управление ролями/полномочиями, передача владения и административные сценарии. Просмотр и отзыв собственных ожидающих приглашений описаны отдельным инкрементом.
 - Audit trail регистрации/входов/критичных campaign actions.
 - Rate limiting и защита от brute-force для публичных auth endpoints.
 - Password reset/change, управление устройствами/сессиями, полная защита от brute-force и production mail deliverability/bounce monitoring.
@@ -111,5 +111,6 @@ Stage 1.4 — базовый auth/campaign core, а не завершённый 
 - VK OAuth callback получает только публичные first/last name и HTTPS avatar URL из `user_info`; access token VK остаётся временным на сервере и не сохраняется. Новый VK-аккаунт получает ник `Имя Фамилия`; повторный VK-вход не перезаписывает выбранный игроком ник.
 - Личная аватарка хранится в PostgreSQL как бинарные данные до 512 КиБ, только PNG/JPEG/WebP; при наличии она перекрывает фото VK. Удаление своей аватарки возвращает отображение фото VK, если оно доступно, иначе инициалы.
 - Пригласить игрока может активный участник кампании. Приглашение можно принять только пока кампания ещё находится на первом ходу и TurnJob не начал обработку. Принятие повторно проверяет слот вместимости и сериализуется с изменением состава участников через `campaigns FOR UPDATE`; при добавлении игрока открытое окно первого хода приостанавливается, а подтверждения/confirmed приказы сбрасываются так же, как при существующем join flow.
+- Активный участник видит список своих исходящих pending-приглашений через `GET /campaigns/:campaignId/invitations/outgoing`. Отозвать такое приглашение может только его отправитель: `DELETE /campaigns/:campaignId/invitations/:invitationId`. Отзыв блокирует строку приглашения и переводит её в `cancelled` транзакционно; принять или отозвать уже обработанное приглашение повторно нельзя.
 
-Основные endpoints: `GET /players/:playerId`, `GET /players/search`, `GET /friends`, `POST /friends/requests`, `POST /friends/requests/:requestId/respond`, `DELETE /friends/:friendId`, `GET /campaigns/:campaignId/players`, `POST /campaigns/:campaignId/invitations` и `POST /invitations/campaigns/:invitationId/respond`.
+Основные endpoints: `GET /players/:playerId`, `GET /players/search`, `GET /friends`, `POST /friends/requests`, `POST /friends/requests/:requestId/respond`, `DELETE /friends/:friendId`, `GET /campaigns/:campaignId/players`, `POST /campaigns/:campaignId/invitations`, `GET /campaigns/:campaignId/invitations/outgoing`, `DELETE /campaigns/:campaignId/invitations/:invitationId` и `POST /invitations/campaigns/:invitationId/respond`.

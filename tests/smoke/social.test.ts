@@ -151,5 +151,62 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       );
       expect(membership.rows[0]?.status).toBe('active');
     });
+
+    it('lists outgoing campaign invitations and lets only the sender revoke a pending invitation', async () => {
+      const auth = createAuthService({
+        pool: getPool(),
+        accessTokens,
+        refreshTokenTtlSeconds: 3600,
+      });
+      const social = createSocialService({ pool: getPool() });
+      const inviter = await auth.signInWithVk('invite-sender-' + randomUUID());
+      const invitee = await auth.signInWithVk('invite-recipient-' + randomUUID());
+      const otherMember = await auth.signInWithVk('invite-other-' + randomUUID());
+      const campaignId = randomUUID();
+      await getPool().query(
+        `INSERT INTO campaigns (
+           id, name, status, current_turn, orders_locked, deadline_at,
+           ruleset_version, rng_version, turn_duration_hours, map_width, map_height
+         ) VALUES ($1, $2, 'active', 1, TRUE, NULL, 'baseline-v1', 'rng-v1', 24, 20, 20)`,
+        [campaignId, 'Invitation revocation ' + randomUUID()],
+      );
+      await getPool().query(
+        `INSERT INTO campaign_memberships (campaign_id, user_id, status)
+         VALUES ($1, $2, 'active'), ($1, $3, 'active')`,
+        [campaignId, inviter.user.id, otherMember.user.id],
+      );
+
+      const invitation = await social.createCampaignInvitation(
+        inviter.user.id,
+        campaignId,
+        invitee.user.id,
+      );
+      const outgoing = await social.listSentCampaignInvitations(inviter.user.id, campaignId);
+      expect(outgoing).toHaveLength(1);
+      expect(outgoing[0]?.id).toBe(invitation.id);
+      expect(outgoing[0]?.invitee.id).toBe(invitee.user.id);
+      expect(
+        await social.listSentCampaignInvitations(otherMember.user.id, campaignId),
+      ).toHaveLength(0);
+
+      await expect(
+        social.cancelCampaignInvitation(otherMember.user.id, campaignId, invitation.id),
+      ).rejects.toMatchObject({ code: 'CAMPAIGN_INVITATION_NOT_YOURS' });
+
+      await social.cancelCampaignInvitation(inviter.user.id, campaignId, invitation.id);
+      const stored = await getPool().query<{ readonly status: string }>(
+        'SELECT status FROM campaign_invitations WHERE id = $1',
+        [invitation.id],
+      );
+      expect(stored.rows[0]?.status).toBe('cancelled');
+      expect(await social.listSentCampaignInvitations(inviter.user.id, campaignId)).toHaveLength(0);
+
+      await expect(
+        social.respondCampaignInvitation(invitee.user.id, invitation.id, true),
+      ).rejects.toMatchObject({ code: 'CAMPAIGN_INVITATION_NOT_PENDING' });
+      await expect(
+        social.cancelCampaignInvitation(inviter.user.id, campaignId, invitation.id),
+      ).rejects.toMatchObject({ code: 'CAMPAIGN_INVITATION_NOT_PENDING' });
+    });
   },
 );
