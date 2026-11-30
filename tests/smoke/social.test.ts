@@ -143,13 +143,26 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       expect(inbox).toHaveLength(1);
       expect(inbox[0]?.campaignId).toBe(campaignId);
 
+      // Simulate a legacy campaign whose last active member left before the
+      // ownership migration. Accepting its pending invitation must recover ownership.
+      await getPool().query(
+        `UPDATE campaign_memberships SET status = 'left'
+         WHERE campaign_id = $1 AND user_id = $2`,
+        [campaignId, inviter.user.id],
+      );
       await social.respondCampaignInvitation(invitee.user.id, invitation.id, true);
-      expect(await social.listCampaignPlayers(inviter.user.id, campaignId)).toHaveLength(2);
-      const membership = await getPool().query<{ status: string }>(
-        `SELECT status FROM campaign_memberships WHERE campaign_id = $1 AND user_id = $2`,
+      expect(await social.listCampaignPlayers(invitee.user.id, campaignId)).toHaveLength(1);
+      const membership = await getPool().query<{ status: string; role: string }>(
+        `SELECT status, role FROM campaign_memberships WHERE campaign_id = $1 AND user_id = $2`,
         [campaignId, invitee.user.id],
       );
-      expect(membership.rows[0]?.status).toBe('active');
+      expect(membership.rows[0]).toEqual({ status: 'active', role: 'owner' });
+      const recoveryAudit = await getPool().query<{ action: string }>(
+        `SELECT action FROM campaign_audit_logs
+         WHERE campaign_id = $1 AND action = 'ownership.recovered'`,
+        [campaignId],
+      );
+      expect(recoveryAudit.rows).toHaveLength(1);
     });
 
     it('lists outgoing campaign invitations and lets only the sender revoke a pending invitation', async () => {
