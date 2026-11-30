@@ -45,6 +45,13 @@ export interface CampaignInvitationView {
   readonly createdAt: Date;
 }
 
+export interface CampaignOutgoingInvitationView {
+  readonly id: string;
+  readonly campaignId: string;
+  readonly invitee: PlayerSummary;
+  readonly createdAt: Date;
+}
+
 export interface AvatarAsset {
   readonly data: Buffer;
   readonly contentType: 'image/png' | 'image/jpeg' | 'image/webp';
@@ -102,6 +109,15 @@ export interface SocialService {
     inviteeId: unknown,
   ): Promise<{ readonly id: string; readonly status: 'pending' }>;
   listCampaignInvitations(userId: string): Promise<readonly CampaignInvitationView[]>;
+  listSentCampaignInvitations(
+    userId: string,
+    campaignId: string,
+  ): Promise<readonly CampaignOutgoingInvitationView[]>;
+  cancelCampaignInvitation(
+    userId: string,
+    campaignId: string,
+    invitationId: string,
+  ): Promise<void>;
   respondCampaignInvitation(userId: string, invitationId: string, accept: boolean): Promise<void>;
 }
 
@@ -774,6 +790,121 @@ export function createSocialService(options: { readonly pool: Pool }): SocialSer
         const id = inserted.rows[0]?.id;
         if (!id) throw new Error('Campaign invitation insert did not return an ID');
         return { id, status: 'pending' as const };
+      });
+    },
+
+    async listSentCampaignInvitations(userId, campaignId) {
+      validateUuid(userId, 'User');
+      validateUuid(campaignId, 'Campaign');
+      const member = await pool.query(
+        `SELECT 1 FROM campaign_memberships
+         WHERE campaign_id = $1 AND user_id = $2 AND status = 'active'`,
+        [campaignId, userId],
+      );
+      if (member.rows.length === 0) {
+        throw new SocialServiceError(
+          'NOT_ACTIVE_CAMPAIGN_MEMBER',
+          'Only active campaign players can view their outgoing invitations',
+        );
+      }
+      const result = await pool.query<{
+        readonly invitation_id: string;
+        readonly campaign_id: string;
+        readonly invitee_id: string;
+        readonly invitee_name: string;
+        readonly invitee_avatar_url: string | null;
+        readonly invitee_vk_url: string | null;
+        readonly created_at: Date;
+      }>(
+        `SELECT i.id AS invitation_id, i.campaign_id,
+                invitee.id AS invitee_id, invitee.display_name AS invitee_name,
+                ${avatarUrlSql('invitee')} AS invitee_avatar_url,
+                ${vkProfileUrlSql('invitee_vk')} AS invitee_vk_url,
+                i.created_at
+         FROM campaign_invitations i
+         JOIN users invitee ON invitee.id = i.invitee_user_id
+         LEFT JOIN auth_identities invitee_vk
+           ON invitee_vk.user_id = invitee.id AND invitee_vk.provider = 'vk'
+         WHERE i.campaign_id = $1 AND i.inviter_user_id = $2
+           AND i.status = 'pending' AND invitee.status = 'active'
+         ORDER BY i.created_at DESC, i.id
+         LIMIT 50`,
+        [campaignId, userId],
+      );
+      return result.rows.map((row) => ({
+        id: row.invitation_id,
+        campaignId: row.campaign_id,
+        invitee: {
+          id: row.invitee_id,
+          displayName: row.invitee_name,
+          avatarUrl: row.invitee_avatar_url,
+          vkProfileUrl: row.invitee_vk_url,
+        },
+        createdAt: row.created_at,
+      }));
+    },
+
+    async cancelCampaignInvitation(userId, campaignId, invitationId) {
+      validateUuid(userId, 'User');
+      validateUuid(campaignId, 'Campaign');
+      validateUuid(invitationId, 'Campaign invitation');
+      await transaction(pool, async (client) => {
+        const campaign = await client.query(
+          'SELECT id FROM campaigns WHERE id = $1 FOR UPDATE',
+          [campaignId],
+        );
+        if (campaign.rows.length === 0) {
+          throw new SocialServiceError('CAMPAIGN_NOT_FOUND', 'Campaign not found');
+        }
+        const member = await client.query(
+          `SELECT 1 FROM campaign_memberships
+           WHERE campaign_id = $1 AND user_id = $2 AND status = 'active'
+           FOR UPDATE`,
+          [campaignId, userId],
+        );
+        if (member.rows.length === 0) {
+          throw new SocialServiceError(
+            'NOT_ACTIVE_CAMPAIGN_MEMBER',
+            'Only active campaign members can cancel invitations',
+          );
+        }
+        const invitationResult = await client.query<{
+          readonly inviter_user_id: string;
+          readonly status: string;
+        }>(
+          `SELECT inviter_user_id, status
+           FROM campaign_invitations
+           WHERE id = $1 AND campaign_id = $2
+           FOR UPDATE`,
+          [invitationId, campaignId],
+        );
+        const invitation = invitationResult.rows[0];
+        if (!invitation) {
+          throw new SocialServiceError(
+            'CAMPAIGN_INVITATION_NOT_FOUND',
+            'Campaign invitation not found',
+          );
+        }
+        if (invitation.inviter_user_id !== userId) {
+          throw new SocialServiceError(
+            'CAMPAIGN_INVITATION_NOT_YOURS',
+            'Only the invitation sender can cancel it',
+          );
+        }
+        if (invitation.status !== 'pending') {
+          throw new SocialServiceError(
+            'CAMPAIGN_INVITATION_NOT_PENDING',
+            'Campaign invitation is no longer pending',
+          );
+        }
+        await client.query(
+          `UPDATE campaign_invitations
+           SET status = 'cancelled',
+               updated_at = clock_timestamp(),
+               responded_at = clock_timestamp()
+           WHERE id = $1 AND campaign_id = $2`,
+          [invitationId, campaignId],
+        );
       });
     },
 
