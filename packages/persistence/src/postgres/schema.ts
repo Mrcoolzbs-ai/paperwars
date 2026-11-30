@@ -494,10 +494,7 @@ export const campaignMemberships = pgTable(
       'campaign_memberships_status_check',
       sql`${table.status} in ('active', 'inactive', 'left')`,
     ),
-    check(
-      'campaign_memberships_role_check',
-      sql`${table.role} in ('owner', 'admin', 'member')`,
-    ),
+    check('campaign_memberships_role_check', sql`${table.role} in ('owner', 'admin', 'member')`),
   ],
 );
 
@@ -1058,7 +1055,6 @@ export const campaignInvitations = pgTable(
   ],
 );
 
-
 export const campaignAuditLogs = pgTable(
   'campaign_audit_logs',
   {
@@ -1070,9 +1066,7 @@ export const campaignAuditLogs = pgTable(
     targetUserId: uuid('target_user_id').references(() => users.id, { onDelete: 'set null' }),
     action: text('action').notNull(),
     details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
-    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
-      .notNull()
-      .defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
     index('campaign_audit_logs_campaign_created_idx').on(
@@ -1086,7 +1080,10 @@ export const campaignAuditLogs = pgTable(
     index('campaign_audit_logs_target_created_idx')
       .on(table.targetUserId, table.createdAt)
       .where(sql`${table.targetUserId} is not null`),
-    check('campaign_audit_logs_action_length_check', sql`char_length(${table.action}) between 1 and 100`),
+    check(
+      'campaign_audit_logs_action_length_check',
+      sql`char_length(${table.action}) between 1 and 100`,
+    ),
     check(
       'campaign_audit_logs_details_check',
       sql`jsonb_typeof(${table.details}) = 'object' and octet_length(${table.details}::text) <= 40000`,
