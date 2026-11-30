@@ -306,7 +306,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
                   WHERE ai.user_id = u.id AND ai.provider = 'vk'
                 ) AS has_vk,
                 (platform_role.user_id IS NOT NULL) AS is_admin,
-                (platform_role.role = 'owner') AS is_owner,
+                COALESCE(platform_role.role = 'owner', FALSE) AS is_owner,
                 COALESCE(platform_role.role, 'player') AS system_role,
                 EXISTS (
                   SELECT 1 FROM user_admin_settings setting
