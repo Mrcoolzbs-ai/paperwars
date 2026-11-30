@@ -199,9 +199,7 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         [invitation.id],
       );
       expect(stored.rows[0]?.status).toBe('cancelled');
-      expect(
-        await social.listSentCampaignInvitations(inviter.user.id, campaignId),
-      ).toHaveLength(0);
+      expect(await social.listSentCampaignInvitations(inviter.user.id, campaignId)).toHaveLength(0);
 
       await expect(
         social.respondCampaignInvitation(invitee.user.id, invitation.id, true),
