@@ -25,6 +25,14 @@ import {
 import type { SeedKeyProvider } from '@paper-wars/randomness';
 import { AuthValidationError, UnauthenticatedError } from './errors.js';
 
+const campaignManagementUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function validateCampaignManagementUuid(value: string, label: string): void {
+  if (!campaignManagementUuidPattern.test(value)) {
+    throw new AuthValidationError(`${label} должен быть полным UUID.`);
+  }
+}
+
 export type CampaignRole = 'owner' | 'admin' | 'member';
 
 export interface CampaignAuditLogEntry {
@@ -605,6 +613,9 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
     },
 
     async setMemberRole(actorUserId, campaignId, memberUserId, roleInput) {
+      validateCampaignManagementUuid(actorUserId, 'ID пользователя');
+      validateCampaignManagementUuid(campaignId, 'ID кампании');
+      validateCampaignManagementUuid(memberUserId, 'ID участника');
       if (roleInput !== 'admin' && roleInput !== 'member') {
         throw new CampaignManagementError('INVALID_CAMPAIGN_ROLE', 'Роль должна быть admin или member.');
       }
@@ -663,6 +674,9 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
     },
 
     async removeMember(actorUserId, campaignId, memberUserId) {
+      validateCampaignManagementUuid(actorUserId, 'ID пользователя');
+      validateCampaignManagementUuid(campaignId, 'ID кампании');
+      validateCampaignManagementUuid(memberUserId, 'ID участника');
       if (actorUserId === memberUserId) {
         throw new CampaignManagementError('CAMPAIGN_ROLE_CONFLICT', 'Нельзя исключить самого себя; используйте выход из кампании.');
       }
@@ -746,6 +760,9 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
     },
 
     async transferOwnership(actorUserId, campaignId, newOwnerUserId) {
+      validateCampaignManagementUuid(actorUserId, 'ID пользователя');
+      validateCampaignManagementUuid(campaignId, 'ID кампании');
+      validateCampaignManagementUuid(newOwnerUserId, 'ID нового владельца');
       if (actorUserId === newOwnerUserId) {
         throw new CampaignManagementError('CAMPAIGN_ROLE_CONFLICT', 'Новый владелец должен быть другим участником.');
       }
@@ -800,6 +817,8 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
     },
 
     async listAuditLog(userId, campaignId) {
+      validateCampaignManagementUuid(userId, 'ID пользователя');
+      validateCampaignManagementUuid(campaignId, 'ID кампании');
       const access = await options.pool.query<{ role: CampaignRole }>(
         `SELECT role FROM campaign_memberships
          WHERE campaign_id = $1 AND user_id = $2 AND status = 'active'`,
