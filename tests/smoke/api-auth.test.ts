@@ -650,9 +650,11 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         url: '/auth/profile',
         headers: ownerHeaders,
       });
-      expect(ownerProfile.json<{
-        profile: { isAdmin: boolean; isOwner: boolean; systemRole: string };
-      }>().profile).toMatchObject({
+      expect(
+        ownerProfile.json<{
+          profile: { isAdmin: boolean; isOwner: boolean; systemRole: string };
+        }>().profile,
+      ).toMatchObject({
         isAdmin: true,
         isOwner: true,
         systemRole: 'owner',
@@ -680,14 +682,16 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         url: '/auth/profile',
         headers: adminHeaders,
       });
-      expect(adminProfile.json<{
-        profile: {
-          isAdmin: boolean;
-          isOwner: boolean;
-          systemRole: string;
-          adminModeEnabled: boolean;
-        };
-      }>().profile).toMatchObject({
+      expect(
+        adminProfile.json<{
+          profile: {
+            isAdmin: boolean;
+            isOwner: boolean;
+            systemRole: string;
+            adminModeEnabled: boolean;
+          };
+        }>().profile,
+      ).toMatchObject({
         isAdmin: true,
         isOwner: false,
         systemRole: 'admin',
@@ -761,8 +765,9 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         url: '/auth/profile',
         headers: adminHeaders,
       });
-      expect(revokedProfile.json<{ profile: { isAdmin: boolean; systemRole: string } }>().profile)
-        .toMatchObject({ isAdmin: false, systemRole: 'player' });
+      expect(
+        revokedProfile.json<{ profile: { isAdmin: boolean; systemRole: string } }>().profile,
+      ).toMatchObject({ isAdmin: false, systemRole: 'player' });
       const deniedAfterRevoke = await app.inject({
         method: 'GET',
         url: '/admin/campaigns',
