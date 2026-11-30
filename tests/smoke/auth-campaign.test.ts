@@ -381,6 +381,55 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       );
     });
 
+    it('restores a campaign owner when the first player joins a legacy ownerless campaign', async () => {
+      const current = getPersistence();
+      const auth = createAuthService({
+        pool: current.pool,
+        accessTokens: signer,
+        refreshTokenTtlSeconds: 3600,
+      });
+      const formerOwner = await createEmailLoginUser(
+        auth,
+        current.pool,
+        `legacy-owner-${randomUUID()}@example.test`,
+        'legacy owner password secure',
+      );
+      const returningPlayer = await createEmailLoginUser(
+        auth,
+        current.pool,
+        `legacy-returning-${randomUUID()}@example.test`,
+        'legacy returning password secure',
+      );
+      const campaigns = createCampaignService({
+        pool: current.pool,
+        keyProvider,
+        rulesetVersion: 'baseline-v1',
+        rngVersion: 'rng-v1',
+      });
+      const campaign = await campaigns.createCampaign(
+        formerOwner.user.id,
+        `legacy-ownerless-${randomUUID()}`,
+        { mapWidth: 40, mapHeight: 40 },
+      );
+      await current.pool.query(
+        `UPDATE campaign_memberships
+         SET status = 'left', role = 'member'
+         WHERE campaign_id = $1 AND user_id = $2`,
+        [campaign.id, formerOwner.user.id],
+      );
+
+      await campaigns.joinCampaign(returningPlayer.user.id, campaign.id);
+
+      const membership = await current.pool.query<{ role: string; status: string }>(
+        `SELECT role, status FROM campaign_memberships
+         WHERE campaign_id = $1 AND user_id = $2`,
+        [campaign.id, returningPlayer.user.id],
+      );
+      expect(membership.rows).toEqual([{ role: 'owner', status: 'active' }]);
+      const audit = await campaigns.listAuditLog(returningPlayer.user.id, campaign.id);
+      expect(audit.map((entry) => entry.action)).toContain('ownership.recovered');
+    });
+
     it('enforces one player slot per 100 map cells and frees slots when a player leaves', async () => {
       const current = getPersistence();
       const auth = createAuthService({
