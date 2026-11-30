@@ -736,8 +736,19 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
     });
 
     it('returns idle when no TurnJob is pending', async () => {
+      const pool = getPool();
+      // Earlier integration fixtures may leave expired campaigns or queued jobs
+      // in the shared PostgreSQL database. Make the queue genuinely empty first.
+      await pool.query(
+        `UPDATE campaigns
+         SET orders_locked = TRUE, deadline_at = NULL
+         WHERE status = 'active' AND orders_locked = FALSE
+           AND deadline_at IS NOT NULL AND deadline_at <= clock_timestamp()`,
+      );
+      await pool.query(`DELETE FROM turn_jobs WHERE status IN ('pending', 'processing')`);
+
       const worker = createTurnWorker({
-        pool: getPool(),
+        pool,
         workerId: 'worker-test-idle',
         keyProvider,
         ruleset,
