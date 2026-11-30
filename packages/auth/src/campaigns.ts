@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import {
   CampaignTurnProcessingError,
   closeOrders,
@@ -24,6 +24,58 @@ import {
 } from '@paper-wars/persistence';
 import type { SeedKeyProvider } from '@paper-wars/randomness';
 import { AuthValidationError, UnauthenticatedError } from './errors.js';
+
+export type CampaignRole = 'owner' | 'admin' | 'member';
+
+export interface CampaignAuditLogEntry {
+  readonly id: string;
+  readonly action: string;
+  readonly actorUserId: string | null;
+  readonly actorDisplayName: string | null;
+  readonly targetUserId: string | null;
+  readonly targetDisplayName: string | null;
+  readonly details: Readonly<Record<string, unknown>>;
+  readonly createdAt: Date;
+}
+
+export type CampaignManagementErrorCode =
+  | 'CAMPAIGN_NOT_FOUND'
+  | 'CAMPAIGN_MEMBER_NOT_FOUND'
+  | 'CAMPAIGN_ROLE_FORBIDDEN'
+  | 'CAMPAIGN_ROLE_CONFLICT'
+  | 'CAMPAIGN_OWNER_MUST_TRANSFER'
+  | 'INVALID_CAMPAIGN_ROLE';
+
+export class CampaignManagementError extends Error {
+  constructor(readonly code: CampaignManagementErrorCode, message: string) {
+    super(message);
+    this.name = 'CampaignManagementError';
+  }
+}
+
+async function appendCampaignAudit(
+  client: PoolClient,
+  input: {
+    readonly campaignId: string;
+    readonly actorUserId: string | null;
+    readonly targetUserId?: string | null;
+    readonly action: string;
+    readonly details?: Readonly<Record<string, unknown>>;
+  },
+): Promise<void> {
+  await client.query(
+    `INSERT INTO campaign_audit_logs (
+       campaign_id, actor_user_id, target_user_id, action, details
+     ) VALUES ($1, $2, $3, $4, $5::jsonb)`,
+    [
+      input.campaignId,
+      input.actorUserId,
+      input.targetUserId ?? null,
+      input.action,
+      JSON.stringify(input.details ?? {}),
+    ],
+  );
+}
 
 export interface CampaignServiceOptions {
   readonly pool: Pool;
@@ -95,6 +147,10 @@ export interface CampaignService {
   ): Promise<CreatedCampaign>;
   joinCampaign(userId: string, campaignId: string): Promise<void>;
   leaveCampaign(userId: string, campaignId: string): Promise<void>;
+  setMemberRole(actorUserId: string, campaignId: string, memberUserId: string, role: unknown): Promise<void>;
+  removeMember(actorUserId: string, campaignId: string, memberUserId: string): Promise<void>;
+  transferOwnership(actorUserId: string, campaignId: string, newOwnerUserId: string): Promise<void>;
+  listAuditLog(userId: string, campaignId: string): Promise<readonly CampaignAuditLogEntry[]>;
   getTurnStatus(userId: string, campaignId: string): Promise<CampaignTurnStatusView>;
   listEvents(userId: string, campaignId: string): Promise<readonly CampaignEventView[]>;
   listOrders(userId: string, campaignId: string): Promise<readonly CampaignOrderView[]>;
@@ -287,10 +343,17 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
 
         await client.query(
           `INSERT INTO campaign_memberships (
-             campaign_id, user_id, status, orders_confirmed
-           ) VALUES ($1, $2, 'active', FALSE)`,
+             campaign_id, user_id, status, role, orders_confirmed
+           ) VALUES ($1, $2, 'active', 'owner', FALSE)`,
           [campaign.id, ownerUserId],
         );
+        await appendCampaignAudit(client, {
+          campaignId: campaign.id,
+          actorUserId: ownerUserId,
+          targetUserId: ownerUserId,
+          action: 'campaign.created',
+          details: { name, mapWidth: mapSize.mapWidth, mapHeight: mapSize.mapHeight },
+        });
 
         const seed = await createCommittedSeed(
           client,
@@ -438,9 +501,15 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
           `INSERT INTO campaign_memberships (campaign_id, user_id, status, orders_confirmed)
            VALUES ($1, $2, 'active', FALSE)
            ON CONFLICT (campaign_id, user_id) DO UPDATE
-           SET status = 'active', orders_confirmed = FALSE`,
+           SET status = 'active', role = 'member', orders_confirmed = FALSE`,
           [normalizedCampaignId, userId],
         );
+        await appendCampaignAudit(client, {
+          campaignId: normalizedCampaignId,
+          actorUserId: userId,
+          targetUserId: userId,
+          action: 'member.joined',
+        });
         await client.query('COMMIT');
         transactionOpen = false;
       } catch (error) {
@@ -480,13 +549,19 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
         );
         // Once the job exists, all orders are already finalized/discarded. Leaving
         // changes only membership; it does not mutate the immutable worker input.
-        const membership = await client.query<{ campaign_id: string; country_id: string | null }>(
-          'SELECT campaign_id, country_id FROM campaign_memberships WHERE campaign_id = $1 AND user_id = $2 AND status = $3 FOR UPDATE',
+        const membership = await client.query<{ campaign_id: string; country_id: string | null; role: CampaignRole }>(
+          'SELECT campaign_id, country_id, role FROM campaign_memberships WHERE campaign_id = $1 AND user_id = $2 AND status = $3 FOR UPDATE',
           [campaignId, userId, 'active'],
         );
         const member = membership.rows[0];
         if (member === undefined) {
           throw new AuthValidationError('You are not an active member of this campaign');
+        }
+        if (member.role === 'owner') {
+          throw new CampaignManagementError(
+            'CAMPAIGN_OWNER_MUST_TRANSFER',
+            'Перед выходом из кампании передайте владение другому активному участнику.',
+          );
         }
 
         if (member.country_id !== null) {
@@ -512,6 +587,13 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
           'DELETE FROM campaign_spawn_reservations WHERE campaign_id = $1 AND user_id = $2',
           [campaignId, userId],
         );
+        await appendCampaignAudit(client, {
+          campaignId,
+          actorUserId: userId,
+          targetUserId: userId,
+          action: 'member.left',
+          details: { countryId: member.country_id },
+        });
         await client.query('COMMIT');
         transactionOpen = false;
       } catch (error) {
@@ -520,6 +602,243 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
       } finally {
         client.release();
       }
+    },
+
+    async setMemberRole(actorUserId, campaignId, memberUserId, roleInput) {
+      if (roleInput !== 'admin' && roleInput !== 'member') {
+        throw new CampaignManagementError('INVALID_CAMPAIGN_ROLE', 'Роль должна быть admin или member.');
+      }
+      const client = await options.pool.connect();
+      let transactionOpen = false;
+      try {
+        await client.query('BEGIN');
+        transactionOpen = true;
+        const campaign = await client.query('SELECT id FROM campaigns WHERE id = $1 FOR UPDATE', [campaignId]);
+        if (campaign.rows.length === 0) {
+          throw new CampaignManagementError('CAMPAIGN_NOT_FOUND', 'Кампания не найдена.');
+        }
+        const actor = await client.query<{ role: CampaignRole }>(
+          `SELECT role FROM campaign_memberships
+           WHERE campaign_id = $1 AND user_id = $2 AND status = 'active' FOR UPDATE`,
+          [campaignId, actorUserId],
+        );
+        if (actor.rows[0]?.role !== 'owner') {
+          throw new CampaignManagementError('CAMPAIGN_ROLE_FORBIDDEN', 'Изменять роли участников может только владелец кампании.');
+        }
+        const target = await client.query<{ role: CampaignRole; status: string }>(
+          `SELECT role, status FROM campaign_memberships
+           WHERE campaign_id = $1 AND user_id = $2 FOR UPDATE`,
+          [campaignId, memberUserId],
+        );
+        if (target.rows[0]?.status !== 'active') {
+          throw new CampaignManagementError('CAMPAIGN_MEMBER_NOT_FOUND', 'Активный участник не найден.');
+        }
+        if (target.rows[0].role === 'owner') {
+          throw new CampaignManagementError('CAMPAIGN_ROLE_CONFLICT', 'Роль владельца меняется только передачей владения.');
+        }
+        if (target.rows[0].role === roleInput) {
+          await client.query('COMMIT');
+          transactionOpen = false;
+          return;
+        }
+        await client.query(
+          'UPDATE campaign_memberships SET role = $3 WHERE campaign_id = $1 AND user_id = $2',
+          [campaignId, memberUserId, roleInput],
+        );
+        await appendCampaignAudit(client, {
+          campaignId,
+          actorUserId,
+          targetUserId: memberUserId,
+          action: 'member.role_changed',
+          details: { from: target.rows[0].role, to: roleInput },
+        });
+        await client.query('COMMIT');
+        transactionOpen = false;
+      } catch (error) {
+        if (transactionOpen) await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async removeMember(actorUserId, campaignId, memberUserId) {
+      if (actorUserId === memberUserId) {
+        throw new CampaignManagementError('CAMPAIGN_ROLE_CONFLICT', 'Нельзя исключить самого себя; используйте выход из кампании.');
+      }
+      const client = await options.pool.connect();
+      let transactionOpen = false;
+      try {
+        await client.query('BEGIN');
+        transactionOpen = true;
+        const campaign = await client.query<{ current_turn: number }>(
+          'SELECT current_turn FROM campaigns WHERE id = $1 FOR UPDATE',
+          [campaignId],
+        );
+        const targetCampaign = campaign.rows[0];
+        if (!targetCampaign) {
+          throw new CampaignManagementError('CAMPAIGN_NOT_FOUND', 'Кампания не найдена.');
+        }
+        await client.query(
+          'SELECT version FROM world_snapshots WHERE campaign_id = $1 AND turn_number = $2 FOR UPDATE',
+          [campaignId, targetCampaign.current_turn],
+        );
+        await client.query(
+          'SELECT status FROM turn_jobs WHERE campaign_id = $1 AND turn_number = $2 FOR UPDATE',
+          [campaignId, targetCampaign.current_turn],
+        );
+        const memberships = await client.query<{
+          user_id: string;
+          role: CampaignRole;
+          status: string;
+          country_id: string | null;
+        }>(
+          `SELECT user_id, role, status, country_id
+           FROM campaign_memberships
+           WHERE campaign_id = $1 AND user_id = ANY($2::uuid[])
+           ORDER BY user_id FOR UPDATE`,
+          [campaignId, [actorUserId, memberUserId]],
+        );
+        const actor = memberships.rows.find((row) => row.user_id === actorUserId);
+        const target = memberships.rows.find((row) => row.user_id === memberUserId);
+        if (!actor || actor.status !== 'active' || !['owner', 'admin'].includes(actor.role)) {
+          throw new CampaignManagementError('CAMPAIGN_ROLE_FORBIDDEN', 'Недостаточно прав для исключения участника.');
+        }
+        if (!target || target.status !== 'active') {
+          throw new CampaignManagementError('CAMPAIGN_MEMBER_NOT_FOUND', 'Активный участник не найден.');
+        }
+        if (target.role === 'owner' || (actor.role === 'admin' && target.role !== 'member')) {
+          throw new CampaignManagementError('CAMPAIGN_ROLE_FORBIDDEN', 'Администратор может исключать только обычных участников; владельца исключить нельзя.');
+        }
+        if (target.country_id !== null) {
+          await client.query(
+            `UPDATE orders SET status = 'discarded', updated_at = clock_timestamp()
+             WHERE campaign_id = $1 AND country_id = $2 AND turn_number = $3
+               AND status IN ('draft', 'unconfirmed', 'confirmed')`,
+            [campaignId, target.country_id, targetCampaign.current_turn],
+          );
+        }
+        await client.query(
+          `UPDATE campaign_memberships
+           SET status = 'inactive', role = 'member', orders_confirmed = FALSE
+           WHERE campaign_id = $1 AND user_id = $2`,
+          [campaignId, memberUserId],
+        );
+        await client.query(
+          'DELETE FROM campaign_spawn_reservations WHERE campaign_id = $1 AND user_id = $2',
+          [campaignId, memberUserId],
+        );
+        await appendCampaignAudit(client, {
+          campaignId,
+          actorUserId,
+          targetUserId: memberUserId,
+          action: 'member.removed',
+          details: { previousRole: target.role, countryId: target.country_id },
+        });
+        await client.query('COMMIT');
+        transactionOpen = false;
+      } catch (error) {
+        if (transactionOpen) await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async transferOwnership(actorUserId, campaignId, newOwnerUserId) {
+      if (actorUserId === newOwnerUserId) {
+        throw new CampaignManagementError('CAMPAIGN_ROLE_CONFLICT', 'Новый владелец должен быть другим участником.');
+      }
+      const client = await options.pool.connect();
+      let transactionOpen = false;
+      try {
+        await client.query('BEGIN');
+        transactionOpen = true;
+        const campaign = await client.query('SELECT id FROM campaigns WHERE id = $1 FOR UPDATE', [campaignId]);
+        if (campaign.rows.length === 0) {
+          throw new CampaignManagementError('CAMPAIGN_NOT_FOUND', 'Кампания не найдена.');
+        }
+        const memberships = await client.query<{ user_id: string; role: CampaignRole; status: string }>(
+          `SELECT user_id, role, status FROM campaign_memberships
+           WHERE campaign_id = $1 AND user_id = ANY($2::uuid[])
+           ORDER BY user_id FOR UPDATE`,
+          [campaignId, [actorUserId, newOwnerUserId]],
+        );
+        const actor = memberships.rows.find((row) => row.user_id === actorUserId);
+        const target = memberships.rows.find((row) => row.user_id === newOwnerUserId);
+        if (!actor || actor.status !== 'active' || actor.role !== 'owner') {
+          throw new CampaignManagementError('CAMPAIGN_ROLE_FORBIDDEN', 'Передать владение может только текущий владелец.');
+        }
+        if (!target || target.status !== 'active') {
+          throw new CampaignManagementError('CAMPAIGN_MEMBER_NOT_FOUND', 'Новый владелец должен быть активным участником этой кампании.');
+        }
+        await client.query(
+          `UPDATE campaign_memberships SET role = 'admin'
+           WHERE campaign_id = $1 AND user_id = $2`,
+          [campaignId, actorUserId],
+        );
+        await client.query(
+          `UPDATE campaign_memberships SET role = 'owner'
+           WHERE campaign_id = $1 AND user_id = $2`,
+          [campaignId, newOwnerUserId],
+        );
+        await appendCampaignAudit(client, {
+          campaignId,
+          actorUserId,
+          targetUserId: newOwnerUserId,
+          action: 'ownership.transferred',
+          details: { previousOwnerUserId: actorUserId, newOwnerUserId },
+        });
+        await client.query('COMMIT');
+        transactionOpen = false;
+      } catch (error) {
+        if (transactionOpen) await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async listAuditLog(userId, campaignId) {
+      const access = await options.pool.query<{ role: CampaignRole }>(
+        `SELECT role FROM campaign_memberships
+         WHERE campaign_id = $1 AND user_id = $2 AND status = 'active'`,
+        [campaignId, userId],
+      );
+      if (!['owner', 'admin'].includes(access.rows[0]?.role ?? 'member')) {
+        throw new CampaignManagementError('CAMPAIGN_ROLE_FORBIDDEN', 'Журнал действий доступен владельцу и администраторам кампании.');
+      }
+      const result = await options.pool.query<{
+        id: string;
+        action: string;
+        actor_user_id: string | null;
+        actor_display_name: string | null;
+        target_user_id: string | null;
+        target_display_name: string | null;
+        details: Record<string, unknown>;
+        created_at: Date;
+      }>(
+        `SELECT log.id, log.action, log.actor_user_id, actor.display_name AS actor_display_name,
+                log.target_user_id, target.display_name AS target_display_name,
+                log.details, log.created_at
+         FROM campaign_audit_logs AS log
+         LEFT JOIN users AS actor ON actor.id = log.actor_user_id
+         LEFT JOIN users AS target ON target.id = log.target_user_id
+         WHERE log.campaign_id = $1
+         ORDER BY log.created_at DESC, log.id DESC
+         LIMIT 100`,
+        [campaignId],
+      );
+      return result.rows.map((row) => ({
+        id: row.id,
+        action: row.action,
+        actorUserId: row.actor_user_id,
+        actorDisplayName: row.actor_display_name,
+        targetUserId: row.target_user_id,
+        targetDisplayName: row.target_display_name,
+        details: row.details,
+        createdAt: row.created_at,
+      }));
     },
 
     async listOpenCampaigns(userId) {
