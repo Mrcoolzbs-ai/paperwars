@@ -1706,7 +1706,6 @@
     const vkLink = profile.vkProfileUrl
       ? '<a class="button button-outline" href="' + escapeHtml(profile.vkProfileUrl) + '" target="_blank" rel="noopener noreferrer">Открыть профиль ВК ↗</a>'
       : '<span class="player-status-pill">Профиль ВК не привязан</span>';
-    const platformRoleLabels = { owner: 'Владелец сервера', admin: 'Администратор', player: 'Игрок' };
     let platformRoleControl = '';
     if (
       state.profile?.isOwner === true &&
