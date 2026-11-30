@@ -931,12 +931,51 @@ export const chatMessages = pgTable(
   ],
 );
 
-export const userAdmins = pgTable('user_admins', {
-  userId: uuid('user_id')
-    .primaryKey()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  createdAt: createdAt(),
-});
+export const userAdmins = pgTable(
+  'user_admins',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [check('user_admins_role_check', sql`${table.role} in ('owner', 'admin')`)],
+);
+
+export const userRoleAuditLogs = pgTable(
+  'user_role_audit_logs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    targetUserId: uuid('target_user_id').references(() => users.id, { onDelete: 'set null' }),
+    previousRole: text('previous_role').notNull(),
+    newRole: text('new_role').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('user_role_audit_logs_target_created_idx').on(
+      table.targetUserId,
+      table.createdAt,
+      table.id,
+    ),
+    index('user_role_audit_logs_actor_created_idx').on(
+      table.actorUserId,
+      table.createdAt,
+      table.id,
+    ),
+    check(
+      'user_role_audit_logs_previous_role_check',
+      sql`${table.previousRole} in ('player', 'admin', 'owner')`,
+    ),
+    check(
+      'user_role_audit_logs_new_role_check',
+      sql`${table.newRole} in ('player', 'admin', 'owner')`,
+    ),
+  ],
+);
 
 export const adminCodeAttempts = pgTable(
   'admin_code_attempts',
