@@ -475,12 +475,16 @@ export const campaignMemberships = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     countryId: uuid('country_id'),
     status: text('status').notNull().default('active'),
+    role: text('role').notNull().default('member'),
     ordersConfirmed: boolean('orders_confirmed').notNull().default(false),
     joinedAt: timestamp('joined_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
     primaryKey({ columns: [table.campaignId, table.userId] }),
     uniqueIndex('campaign_memberships_country_unique').on(table.countryId),
+    uniqueIndex('campaign_memberships_single_active_owner_unique')
+      .on(table.campaignId)
+      .where(sql`${table.status} = 'active' and ${table.role} = 'owner'`),
     foreignKey({
       name: 'campaign_memberships_campaign_country_fk',
       columns: [table.campaignId, table.countryId],
@@ -489,6 +493,10 @@ export const campaignMemberships = pgTable(
     check(
       'campaign_memberships_status_check',
       sql`${table.status} in ('active', 'inactive', 'left')`,
+    ),
+    check(
+      'campaign_memberships_role_check',
+      sql`${table.role} in ('owner', 'admin', 'member')`,
     ),
   ],
 );
@@ -1046,6 +1054,42 @@ export const campaignInvitations = pgTable(
     check(
       'campaign_invitations_status_check',
       sql`${table.status} in ('pending', 'accepted', 'declined', 'cancelled')`,
+    ),
+  ],
+);
+
+
+export const campaignAuditLogs = pgTable(
+  'campaign_audit_logs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => campaigns.id, { onDelete: 'cascade' }),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    targetUserId: uuid('target_user_id').references(() => users.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('campaign_audit_logs_campaign_created_idx').on(
+      table.campaignId,
+      table.createdAt,
+      table.id,
+    ),
+    index('campaign_audit_logs_actor_created_idx')
+      .on(table.actorUserId, table.createdAt)
+      .where(sql`${table.actorUserId} is not null`),
+    index('campaign_audit_logs_target_created_idx')
+      .on(table.targetUserId, table.createdAt)
+      .where(sql`${table.targetUserId} is not null`),
+    check('campaign_audit_logs_action_length_check', sql`char_length(${table.action}) between 1 and 100`),
+    check(
+      'campaign_audit_logs_details_check',
+      sql`jsonb_typeof(${table.details}) = 'object' and octet_length(${table.details}::text) <= 40000`,
     ),
   ],
 );
