@@ -27,10 +27,13 @@ CREATE TABLE campaign_audit_logs (
   campaign_id UUID NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
   actor_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
   target_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
-  action TEXT NOT NULL CHECK (char_length(action) BETWEEN 1 AND 100),
-  details JSONB NOT NULL DEFAULT '{}'::jsonb
-    CHECK (jsonb_typeof(details) = 'object' AND octet_length(details::text) <= 40000),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+  action TEXT NOT NULL,
+  details JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT campaign_audit_logs_action_length_check
+    CHECK (char_length(action) BETWEEN 1 AND 100),
+  CONSTRAINT campaign_audit_logs_details_check
+    CHECK (jsonb_typeof(details) = 'object' AND octet_length(details::text) <= 40000)
 );
 
 CREATE INDEX campaign_audit_logs_campaign_created_idx
