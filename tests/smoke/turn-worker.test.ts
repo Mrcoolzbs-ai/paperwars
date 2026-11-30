@@ -233,6 +233,15 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       if (!emptyCampaignId) throw new Error('Expected expired empty campaign');
 
       const fixture = await createFixture(false);
+      // The worker claims the globally oldest pending job. Other Vitest files
+      // share this PostgreSQL instance, so prioritize this fixture to avoid
+      // claiming a concurrent test's job with a different seed-key provider.
+      await pool.query(
+        `UPDATE turn_jobs
+         SET created_at = clock_timestamp() - INTERVAL '100 years'
+         WHERE campaign_id = $1 AND turn_number = 1`,
+        [fixture.campaignId],
+      );
       const eventId = randomUUID();
       try {
         const worker = createTurnWorker({
