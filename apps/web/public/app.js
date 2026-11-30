@@ -2248,6 +2248,7 @@
             showToast(role === 'admin' ? 'Игрок назначен администратором сервера.' : 'Права администратора сняты.');
           }
         } catch (error) {
+          playerAction.disabled = false;
           setMessage('#players-modal-message', userErrorMessage(error));
         }
         return;
