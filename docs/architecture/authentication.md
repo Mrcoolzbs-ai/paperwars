@@ -82,6 +82,29 @@ Refresh token устанавливается только cookie `HttpOnly; Same
 
 Любая ошибка вставки seed откатывает campaign и membership. Интеграционный тест проверяет и успешный путь, и rollback при nonce conflict.
 
+## Роли, управление участниками и журнал действий
+
+Миграция `0020_campaign_membership_roles_audit.sql` добавляет `campaign_memberships.role` и `campaign_audit_logs`. Для существующих кампаний владельцем становится первый активный участник по `joined_at`; новые кампании создают membership автора сразу с ролью `owner`.
+
+- `owner` — единственный владелец кампании. Он назначает и снимает `admin`, исключает других участников, передаёт владение и просматривает журнал.
+- `admin` — просматривает журнал и может исключать только обычных участников (`member`). Администратор не может менять роли, исключать другого администратора или владельца.
+- `member` — обычный участник. Создавать приглашения по-прежнему может любой активный участник.
+- Передача владения выполняется транзакционно: прежний владелец становится `admin`, выбранный активный участник — `owner`. Частичный уникальный индекс запрещает двух активных владельцев одной кампании.
+- Владелец не может выйти или быть исключён до передачи владения. Исключённый участник переводится в `inactive`, его роль сбрасывается до `member`, незакрытые приказы текущего хода помечаются `discarded`, spawn reservation удаляется.
+- Роль кампании не тождественна владельцу государства (`countries.owner_user_id`). Передача кампании не меняет контроль над страной; эти два полномочия разделены намеренно.
+- Изменения ролей, вступление/выход/исключение участников, приглашения и передача владения записываются в журнал в той же транзакции, что и исходное действие. Доступ к последним 100 записям имеют только активные `owner` и `admin`.
+
+Endpoints:
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| PATCH | `/campaigns/:campaignId/members/:memberId/role` | владелец назначает `admin` или `member` |
+| DELETE | `/campaigns/:campaignId/members/:memberId` | владелец исключает любого не-владельца; администратор — только `member` |
+| POST | `/campaigns/:campaignId/ownership/transfer` | передача владения другому активному участнику |
+| GET | `/campaigns/:campaignId/audit` | последние 100 действий для владельца/администратора |
+
+Управляющие транзакции блокируют campaign row перед membership; операции, меняющие участие и приказы, также соблюдают порядок блокировок campaign → snapshot → turn job → membership/orders. Это сериализует изменения состава с закрытием хода.
+
 ## Конфигурация
 
 Локальные переменные перечислены в `.env.example`. Реальные секреты нельзя хранить в Git; production material должен поступать из защищённого окружения, Docker secrets, Vault или KMS.
@@ -92,8 +115,9 @@ Stage 1.4 merged в `main` через PR #6. Чистый GitHub Actions CI на
 
 ## Оставшиеся ограничения
 
-- Полное управление участниками и полноценная role model: управление ролями/полномочиями, передача владения и административные сценарии. Просмотр и отзыв собственных ожидающих приглашений описаны отдельным инкрементом.
-- Audit trail регистрации/входов/критичных campaign actions.
+- Rate limiting и защита от brute-force для публичных auth endpoints.
+- Password reset/change, управление устройствами/сессиями, полная защита от brute-force и production mail deliverability/bounce monitoring.
+- Отдельные CSRF/Origin controls для cookie endpoints и signing-key rotation/overlap.
 - Rate limiting и защита от brute-force для публичных auth endpoints.
 - Password reset/change, управление устройствами/сессиями, полная защита от brute-force и production mail deliverability/bounce monitoring.
 - Отдельные CSRF/Origin controls для cookie endpoints и signing-key rotation/overlap.
@@ -113,4 +137,4 @@ Stage 1.4 — базовый auth/campaign core, а не завершённый 
 - Пригласить игрока может активный участник кампании. Приглашение можно принять только пока кампания ещё находится на первом ходу и TurnJob не начал обработку. Принятие повторно проверяет слот вместимости и сериализуется с изменением состава участников через `campaigns FOR UPDATE`; при добавлении игрока открытое окно первого хода приостанавливается, а подтверждения/confirmed приказы сбрасываются так же, как при существующем join flow.
 - Активный участник видит список своих исходящих pending-приглашений через `GET /campaigns/:campaignId/invitations/outgoing`. Отозвать такое приглашение может только его отправитель: `DELETE /campaigns/:campaignId/invitations/:invitationId`. Отзыв блокирует строку приглашения и переводит её в `cancelled` транзакционно; принять или отозвать уже обработанное приглашение повторно нельзя.
 
-Основные endpoints: `GET /players/:playerId`, `GET /players/search`, `GET /friends`, `POST /friends/requests`, `POST /friends/requests/:requestId/respond`, `DELETE /friends/:friendId`, `GET /campaigns/:campaignId/players`, `POST /campaigns/:campaignId/invitations`, `GET /campaigns/:campaignId/invitations/outgoing`, `DELETE /campaigns/:campaignId/invitations/:invitationId` и `POST /invitations/campaigns/:invitationId/respond`.
+Основные social endpoints: `GET /players/:playerId`, `GET /players/search`, `GET /friends`, `POST /friends/requests`, `POST /friends/requests/:requestId/respond`, `DELETE /friends/:friendId`, `GET /campaigns/:campaignId/players`, `POST /campaigns/:campaignId/invitations`, `GET /campaigns/:campaignId/invitations/outgoing`, `DELETE /campaigns/:campaignId/invitations/:invitationId` и `POST /invitations/campaigns/:invitationId/respond`. Управление ролями и журнал описаны в разделе выше.
