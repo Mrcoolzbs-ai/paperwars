@@ -162,7 +162,7 @@ function sendAuthError(error: unknown, reply: FastifyReply): unknown {
       CAMPAIGN_FULL: 'В кампании закончились свободные места.',
       CAMPAIGN_INVITATION_NOT_FOUND: 'Приглашение в кампанию не найдено.',
       CAMPAIGN_INVITATION_NOT_PENDING: 'Это приглашение уже обработано.',
-      CAMPAIGN_INVITATION_NOT_YOURS: 'Приглашение адресовано другому игроку.',
+      CAMPAIGN_INVITATION_NOT_YOURS: 'У тебя нет прав управлять этим приглашением.',
     };
     return reply.code(status).send({
       error: error.code,
@@ -1359,6 +1359,22 @@ function registerPlayerRoutes(
   });
 
   app.get<{ Params: { campaignId: string } }>(
+    '/campaigns/:campaignId/invitations/outgoing',
+    async (request, reply) => {
+      try {
+        const user = await authService.authenticateAccessToken(getBearerToken(request));
+        const invitations = await socialService.listSentCampaignInvitations(
+          user.id,
+          request.params.campaignId,
+        );
+        return reply.send({ invitations });
+      } catch (error) {
+        return sendAuthError(error, reply);
+      }
+    },
+  );
+
+  app.get<{ Params: { campaignId: string } }>(
     '/campaigns/:campaignId/players',
     async (request, reply) => {
       try {
@@ -1383,6 +1399,23 @@ function registerPlayerRoutes(
           body['inviteeUserId'],
         );
         return reply.code(201).send({ invitation });
+      } catch (error) {
+        return sendAuthError(error, reply);
+      }
+    },
+  );
+
+  app.delete<{ Params: { campaignId: string; invitationId: string } }>(
+    '/campaigns/:campaignId/invitations/:invitationId',
+    async (request, reply) => {
+      try {
+        const user = await authService.authenticateAccessToken(getBearerToken(request));
+        await socialService.cancelCampaignInvitation(
+          user.id,
+          request.params.campaignId,
+          request.params.invitationId,
+        );
+        return reply.code(204).send();
       } catch (error) {
         return sendAuthError(error, reply);
       }
