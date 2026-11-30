@@ -89,6 +89,39 @@ async function appendCampaignAudit(
   );
 }
 
+async function ensureActiveCampaignOwner(
+  client: PoolClient,
+  input: {
+    readonly campaignId: string;
+    readonly userId: string;
+  },
+): Promise<void> {
+  const owner = await client.query(
+    `SELECT 1 FROM campaign_memberships
+     WHERE campaign_id = $1 AND status = 'active' AND role = 'owner'
+     LIMIT 1`,
+    [input.campaignId],
+  );
+  if (owner.rows.length > 0) return;
+
+  const promoted = await client.query(
+    `UPDATE campaign_memberships
+     SET role = 'owner'
+     WHERE campaign_id = $1 AND user_id = $2 AND status = 'active'
+     RETURNING user_id`,
+    [input.campaignId, input.userId],
+  );
+  if (promoted.rows.length === 0) return;
+
+  await appendCampaignAudit(client, {
+    campaignId: input.campaignId,
+    actorUserId: input.userId,
+    targetUserId: input.userId,
+    action: 'ownership.recovered',
+    details: { reason: 'campaign_had_no_active_owner' },
+  });
+}
+
 async function cancelPendingCampaignInvitationsForMember(
   client: PoolClient,
   input: {
@@ -489,6 +522,10 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
           [normalizedCampaignId, userId],
         );
         if (existing.rows[0]?.status === 'active') {
+          await ensureActiveCampaignOwner(client, {
+            campaignId: normalizedCampaignId,
+            userId,
+          });
           await client.query('COMMIT');
           transactionOpen = false;
           return;
@@ -565,6 +602,10 @@ export function createCampaignService(options: CampaignServiceOptions): Campaign
           actorUserId: userId,
           targetUserId: userId,
           action: 'member.joined',
+        });
+        await ensureActiveCampaignOwner(client, {
+          campaignId: normalizedCampaignId,
+          userId,
         });
         await client.query('COMMIT');
         transactionOpen = false;
