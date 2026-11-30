@@ -137,6 +137,15 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
            VALUES ($1, $2, 1, 7, 'pending')`,
           [`turn:${campaignId}:1`, campaignId],
         );
+        // Vitest runs PostgreSQL test files in parallel against one database.
+        // Keep this fixture's job older than concurrent fixtures so processNext
+        // deterministically claims the job whose key provider belongs to this test.
+        await pool.query(
+          `UPDATE turn_jobs
+           SET created_at = clock_timestamp() - INTERVAL '100 years'
+           WHERE campaign_id = $1 AND turn_number = 1`,
+          [campaignId],
+        );
 
         let orderId: string | null = null;
         if (withOrder) {
@@ -233,15 +242,6 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       if (!emptyCampaignId) throw new Error('Expected expired empty campaign');
 
       const fixture = await createFixture(false);
-      // The worker claims the globally oldest pending job. Other Vitest files
-      // share this PostgreSQL instance, so prioritize this fixture to avoid
-      // claiming a concurrent test's job with a different seed-key provider.
-      await pool.query(
-        `UPDATE turn_jobs
-         SET created_at = clock_timestamp() - INTERVAL '100 years'
-         WHERE campaign_id = $1 AND turn_number = 1`,
-        [fixture.campaignId],
-      );
       const eventId = randomUUID();
       try {
         const worker = createTurnWorker({
