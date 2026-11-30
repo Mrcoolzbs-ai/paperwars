@@ -296,6 +296,12 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         `role-member-${randomUUID()}@example.test`,
         'role member password secure',
       );
+      const invitee = await createEmailLoginUser(
+        auth,
+        current.pool,
+        `role-invitee-${randomUUID()}@example.test`,
+        'role invitee password secure',
+      );
       const campaigns = createCampaignService({
         pool: current.pool,
         keyProvider,
@@ -310,6 +316,11 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         `INSERT INTO campaign_memberships (campaign_id, user_id, status, role)
          VALUES ($1, $2, 'active', 'member'), ($1, $3, 'active', 'member')`,
         [created.id, administrator.user.id, member.user.id],
+      );
+      const pendingInvitation = await current.pool.query<{ id: string }>(
+        `INSERT INTO campaign_invitations (inviter_user_id, invitee_user_id, campaign_id)
+         VALUES ($1, $2, $3) RETURNING id`,
+        [member.user.id, invitee.user.id, created.id],
       );
 
       await expect(campaigns.listAuditLog(member.user.id, created.id)).rejects.toMatchObject({
@@ -333,6 +344,11 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         [created.id, member.user.id],
       );
       expect(removed.rows).toEqual([{ status: 'inactive', role: 'member' }]);
+      const cancelledInvitation = await current.pool.query<{ status: string }>(
+        'SELECT status FROM campaign_invitations WHERE id = $1',
+        [pendingInvitation.rows[0]?.id],
+      );
+      expect(cancelledInvitation.rows).toEqual([{ status: 'cancelled' }]);
 
       await expect(campaigns.leaveCampaign(owner.user.id, created.id)).rejects.toMatchObject({
         code: 'CAMPAIGN_OWNER_MUST_TRANSFER',
@@ -358,6 +374,7 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
           'campaign.created',
           'member.role_changed',
           'member.removed',
+          'invitation.cancelled',
           'ownership.transferred',
           'member.left',
         ]),
