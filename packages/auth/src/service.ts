@@ -16,6 +16,7 @@ import {
   RefreshTokenReuseDetectedError,
 } from './errors.js';
 import type { AccessTokenSigner, AccessTokenPairPart } from './access-tokens.js';
+import type { PlatformRole } from './admin.js';
 
 export interface AuthUser {
   readonly id: string;
@@ -33,6 +34,8 @@ export interface AuthProfile extends AuthUser {
   readonly hasPassword: boolean;
   readonly hasVk: boolean;
   readonly isAdmin: boolean;
+  readonly isOwner: boolean;
+  readonly systemRole: PlatformRole;
   readonly adminModeEnabled: boolean;
 }
 
@@ -292,6 +295,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         has_password: boolean;
         has_vk: boolean;
         is_admin: boolean;
+        is_owner: boolean;
+        system_role: PlatformRole;
         admin_mode_enabled: boolean;
       }>(
         `SELECT u.id, u.email, u.display_name,
@@ -300,15 +305,15 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
                   SELECT 1 FROM auth_identities ai
                   WHERE ai.user_id = u.id AND ai.provider = 'vk'
                 ) AS has_vk,
-                EXISTS (
-                  SELECT 1 FROM user_admins admin
-                  WHERE admin.user_id = u.id
-                ) AS is_admin,
+                (platform_role.user_id IS NOT NULL) AS is_admin,
+                (platform_role.role = 'owner') AS is_owner,
+                COALESCE(platform_role.role, 'player') AS system_role,
                 EXISTS (
                   SELECT 1 FROM user_admin_settings setting
                   WHERE setting.user_id = u.id AND setting.enabled = TRUE
                 ) AS admin_mode_enabled
          FROM users u
+         LEFT JOIN user_admins AS platform_role ON platform_role.user_id = u.id
          WHERE u.id = $1 AND u.status = 'active'`,
         [userId],
       );
@@ -321,6 +326,8 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         hasPassword: row.has_password,
         hasVk: row.has_vk,
         isAdmin: row.is_admin,
+        isOwner: row.is_owner,
+        systemRole: row.system_role,
         adminModeEnabled: row.admin_mode_enabled,
       };
     },
