@@ -1009,32 +1009,26 @@ function registerAdminRoutes(
     }
   });
 
-  app.get<{ Params: { userId: string } }>(
-    '/admin/users/:userId/role',
-    async (request, reply) => {
-      try {
-        const user = await authService.authenticateAccessToken(getBearerToken(request));
-        const role = await adminService.getUserRole(user.id, request.params.userId);
-        return reply.send({ role });
-      } catch (error) {
-        return sendAuthError(error, reply);
-      }
-    },
-  );
+  app.get<{ Params: { userId: string } }>('/admin/users/:userId/role', async (request, reply) => {
+    try {
+      const user = await authService.authenticateAccessToken(getBearerToken(request));
+      const role = await adminService.getUserRole(user.id, request.params.userId);
+      return reply.send({ role });
+    } catch (error) {
+      return sendAuthError(error, reply);
+    }
+  });
 
-  app.patch<{ Params: { userId: string } }>(
-    '/admin/users/:userId/role',
-    async (request, reply) => {
-      try {
-        const user = await authService.authenticateAccessToken(getBearerToken(request));
-        const body = asRecord(request.body);
-        const role = await adminService.setUserRole(user.id, request.params.userId, body['role']);
-        return reply.send({ role });
-      } catch (error) {
-        return sendAuthError(error, reply);
-      }
-    },
-  );
+  app.patch<{ Params: { userId: string } }>('/admin/users/:userId/role', async (request, reply) => {
+    try {
+      const user = await authService.authenticateAccessToken(getBearerToken(request));
+      const body = asRecord(request.body);
+      const role = await adminService.setUserRole(user.id, request.params.userId, body['role']);
+      return reply.send({ role });
+    } catch (error) {
+      return sendAuthError(error, reply);
+    }
+  });
 
   app.patch<{ Params: { userId: string } }>('/admin/users/:userId', async (request, reply) => {
     try {
