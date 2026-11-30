@@ -113,11 +113,7 @@ export interface SocialService {
     userId: string,
     campaignId: string,
   ): Promise<readonly CampaignOutgoingInvitationView[]>;
-  cancelCampaignInvitation(
-    userId: string,
-    campaignId: string,
-    invitationId: string,
-  ): Promise<void>;
+  cancelCampaignInvitation(userId: string, campaignId: string, invitationId: string): Promise<void>;
   respondCampaignInvitation(userId: string, invitationId: string, accept: boolean): Promise<void>;
 }
 
@@ -849,10 +845,9 @@ export function createSocialService(options: { readonly pool: Pool }): SocialSer
       validateUuid(campaignId, 'Campaign');
       validateUuid(invitationId, 'Campaign invitation');
       await transaction(pool, async (client) => {
-        const campaign = await client.query(
-          'SELECT id FROM campaigns WHERE id = $1 FOR UPDATE',
-          [campaignId],
-        );
+        const campaign = await client.query('SELECT id FROM campaigns WHERE id = $1 FOR UPDATE', [
+          campaignId,
+        ]);
         if (campaign.rows.length === 0) {
           throw new SocialServiceError('CAMPAIGN_NOT_FOUND', 'Campaign not found');
         }
