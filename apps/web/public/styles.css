@@ -1951,6 +1951,13 @@ canvas.world-grid{position:absolute;inset:0;display:block;width:100%;height:100%
   font: 700 9px "DM Mono", monospace;
   letter-spacing: .1em;
 }
+.campaign-roster-entry {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
 .campaign-roster-player {
   display: inline-flex;
   align-items: center;
@@ -1963,6 +1970,36 @@ canvas.world-grid{position:absolute;inset:0;display:block;width:100%;height:100%
   color: #dbe3d7;
   font-size: 10px;
   cursor: pointer;
+}
+.campaign-roster-actions {
+  display: flex;
+  gap: 3px;
+  max-width: 220px;
+  flex-wrap: wrap;
+}
+.campaign-roster-action {
+  padding: 3px 5px;
+  border: 1px solid #405344;
+  border-radius: 2px;
+  background: #17241b;
+  color: #b7c5b3;
+  font-size: 8px;
+  cursor: pointer;
+}
+.campaign-roster-action:hover:not(:disabled) {
+  border-color: #b59c68;
+  color: #e7d4a9;
+}
+.campaign-roster-action:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+.campaign-roster-action.danger {
+  color: #d9a09a;
+}
+.campaign-role-badge {
+  color: #d5bd85 !important;
+  font-size: 8px;
 }
 .campaign-roster-player .player-avatar {
   width: 26px;
