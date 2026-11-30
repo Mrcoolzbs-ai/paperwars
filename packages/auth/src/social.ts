@@ -212,7 +212,13 @@ async function appendCampaignAudit(
     `INSERT INTO campaign_audit_logs (
        campaign_id, actor_user_id, target_user_id, action, details
      ) VALUES ($1, $2, $3, $4, $5::jsonb)`,
-    [input.campaignId, input.actorUserId, input.targetUserId ?? null, input.action, JSON.stringify(input.details ?? {})],
+    [
+      input.campaignId,
+      input.actorUserId,
+      input.targetUserId ?? null,
+      input.action,
+      JSON.stringify(input.details ?? {}),
+    ],
   );
 }
 
@@ -678,7 +684,9 @@ export function createSocialService(options: { readonly pool: Pool }): SocialSer
           'Only active campaign players can view the roster',
         );
       }
-      const result = await pool.query<PlayerRow & { readonly is_friend: boolean; readonly role: 'owner' | 'admin' | 'member' }>(
+      const result = await pool.query<
+        PlayerRow & { readonly is_friend: boolean; readonly role: 'owner' | 'admin' | 'member' }
+      >(
         `SELECT u.id, u.display_name, ${avatarUrlSql()} AS avatar_url,
                 ${vkProfileUrlSql()} AS vk_profile_url,
                 m.role,
