@@ -639,7 +639,7 @@ Q18–Q20 — причина катастрофы, природа золота �
 ### Реализация — ещё не завершена
 
 - Проверка восстановления состояния PostgreSQL после перезапуска с постоянным volume.
-- Полный lifecycle membership/roles и audit log критичных campaign actions реализуются в текущем PR `feat/campaign-role-lifecycle`; до его merge они не засчитываются как готовность `main`.
+- Полный lifecycle campaign membership/roles и audit log критичных campaign actions, а также разделение серверных ролей `owner/admin/player` с выдачей владельца через `ADMIN_CODE` и назначением администратора из профиля игрока реализуются в текущем PR `feat/campaign-role-lifecycle`; до его merge они не засчитываются как готовность `main`.
 - Rate limiting публичных auth endpoints остаётся незавершённым; admin-code throttling не равен общему rate limiting.
 - Исследование руин/награды и сезонные состояния золотых шахт не реализованы: присутствует только первичное открытие/учёт discovery и доход от действующих золотых шахт.
 - Экономика/сезоны реализованы частично: есть production, upkeep, ArmyBudget, дефицит, одежда и паводки; нет полного набора военных ресурсов, валютных эффектов, happiness и полного применения сезонных эффектов к MOVE/BATTLE.
