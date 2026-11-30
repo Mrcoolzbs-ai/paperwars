@@ -118,9 +118,6 @@ Stage 1.4 merged в `main` через PR #6. Чистый GitHub Actions CI на
 - Rate limiting и защита от brute-force для публичных auth endpoints.
 - Password reset/change, управление устройствами/сессиями, полная защита от brute-force и production mail deliverability/bounce monitoring.
 - Отдельные CSRF/Origin controls для cookie endpoints и signing-key rotation/overlap.
-- Rate limiting и защита от brute-force для публичных auth endpoints.
-- Password reset/change, управление устройствами/сессиями, полная защита от brute-force и production mail deliverability/bounce monitoring.
-- Отдельные CSRF/Origin controls для cookie endpoints и signing-key rotation/overlap.
 - Country setup, начальная карта/world snapshot и регистрационная конфигурация государства.
 
 Stage 1.4 — базовый auth/campaign core, а не завершённый публичный production identity platform.
