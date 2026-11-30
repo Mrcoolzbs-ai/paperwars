@@ -289,7 +289,7 @@ export function createAdminService(options: AdminServiceOptions): AdminService {
       if (typeof expectedCode !== 'string' || expectedCode.length === 0) {
         throw new AdminServiceError(
           'ADMIN_CODE_UNAVAILABLE',
-          'Получение прав администратора временно недоступно: код не настроен на сервере.',
+          'Получение прав владельца сервера временно недоступно: код не настроен на сервере.',
         );
       }
       if (typeof codeInput !== 'string' || codeInput.length < 1 || codeInput.length > 1024) {
