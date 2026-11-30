@@ -1075,8 +1075,8 @@
     $('#admin-code-panel').classList.toggle('hidden', profile.systemRole === 'owner');
     $('#admin-tools-panel').classList.toggle('hidden', profile.isAdmin !== true);
     $('#admin-mode-toggle').textContent = state.adminModeEnabled
-      ? 'Выключить инструменты администратора'
-      : 'Включить инструменты администратора';
+      ? 'Выключить инструменты управления'
+      : 'Включить инструменты управления';
     $('#admin-tools-content').classList.toggle('hidden', !state.adminModeEnabled);
     $('#admin-workspace-tab')?.classList.toggle('hidden', !isAdminMode());
     if (!isAdminMode() && $('#tab-admin') && !$('#tab-admin').classList.contains('hidden')) {
