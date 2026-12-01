@@ -195,15 +195,21 @@ describe('baseline turn resolver', () => {
         armies: [army],
       })),
     };
-    const route = [{ x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }];
+    const route = [
+      { x: 1, y: 2 },
+      { x: 2, y: 2 },
+      { x: 3, y: 2 },
+    ];
     const result = resolve(
       state,
-      [createOrder('40000000-0000-4000-8000-000000000801', 'army_movement', {
-        x: 3,
-        y: 2,
-        armyId: 'army-one',
-        path: route,
-      })],
+      [
+        createOrder('40000000-0000-4000-8000-000000000801', 'army_movement', {
+          x: 3,
+          y: 2,
+          armyId: 'army-one',
+          path: route,
+        }),
+      ],
       createRandom().source,
     );
 
@@ -251,15 +257,27 @@ describe('baseline turn resolver', () => {
         armies: [army],
       })),
     };
-    const route = [{ x: 1, y: 2 }, { x: 2, y: 2 }, { x: 3, y: 2 }, { x: 4, y: 2 }];
+    const route = [
+      { x: 1, y: 2 },
+      { x: 2, y: 2 },
+      { x: 3, y: 2 },
+      { x: 4, y: 2 },
+    ];
     const result = resolve(
       state,
-      [createOrder('40000000-0000-4000-8000-000000000802', 'army_movement', {
-        x: 4,
-        y: 2,
-        armyId: 'army-winter',
-        path: route,
-      }, 19)],
+      [
+        createOrder(
+          '40000000-0000-4000-8000-000000000802',
+          'army_movement',
+          {
+            x: 4,
+            y: 2,
+            armyId: 'army-winter',
+            path: route,
+          },
+          19,
+        ),
+      ],
       createRandom([], 19).source,
     );
 
@@ -298,12 +316,14 @@ describe('baseline turn resolver', () => {
     };
     const result = resolve(
       state,
-      [createOrder('40000000-0000-4000-8000-000000000803', 'army_movement', {
-        x: 1,
-        y: 2,
-        armyId: 'army-water',
-        path: [{ x: 1, y: 2 }],
-      })],
+      [
+        createOrder('40000000-0000-4000-8000-000000000803', 'army_movement', {
+          x: 1,
+          y: 2,
+          armyId: 'army-water',
+          path: [{ x: 1, y: 2 }],
+        }),
+      ],
       createRandom().source,
     );
 
@@ -341,19 +361,18 @@ describe('baseline turn resolver', () => {
     };
     const state: BaselineWorldState = {
       ...base,
-      countries: [
-        { ...base.countries[0]!, units: [], generals: [], armies: [army] },
-        enemy,
-      ],
+      countries: [{ ...base.countries[0]!, units: [], generals: [], armies: [army] }, enemy],
     };
     const result = resolve(
       state,
-      [createOrder('40000000-0000-4000-8000-000000000804', 'army_movement', {
-        x: 1,
-        y: 2,
-        armyId: 'army-frontier',
-        path: [{ x: 1, y: 2 }],
-      })],
+      [
+        createOrder('40000000-0000-4000-8000-000000000804', 'army_movement', {
+          x: 1,
+          y: 2,
+          armyId: 'army-frontier',
+          path: [{ x: 1, y: 2 }],
+        }),
+      ],
       createRandom().source,
     );
 
@@ -389,24 +408,35 @@ describe('baseline turn resolver', () => {
     };
     const invalid = resolve(
       state,
-      [createOrder('40000000-0000-4000-8000-000000000805', 'army_movement', {
-        x: 2,
-        y: 2,
-        armyId: 'army-route',
-        path: [{ x: 1, y: 2 }, { x: 2, y: 1 }, { x: 2, y: 2 }],
-      })],
+      [
+        createOrder('40000000-0000-4000-8000-000000000805', 'army_movement', {
+          x: 2,
+          y: 2,
+          armyId: 'army-route',
+          path: [
+            { x: 1, y: 2 },
+            { x: 2, y: 1 },
+            { x: 2, y: 2 },
+          ],
+        }),
+      ],
       createRandom().source,
     );
     expect(invalid.orderResults[0]?.resultCode).toBe('INVALID_ARMY_ROUTE');
 
     const loop = resolve(
       state,
-      [createOrder('40000000-0000-4000-8000-000000000808', 'army_movement', {
-        x: 0,
-        y: 2,
-        armyId: 'army-route',
-        path: [{ x: 1, y: 2 }, { x: 0, y: 2 }],
-      })],
+      [
+        createOrder('40000000-0000-4000-8000-000000000808', 'army_movement', {
+          x: 0,
+          y: 2,
+          armyId: 'army-route',
+          path: [
+            { x: 1, y: 2 },
+            { x: 0, y: 2 },
+          ],
+        }),
+      ],
       createRandom().source,
     );
     expect(loop.orderResults[0]?.resultCode).toBe('INVALID_ARMY_ROUTE');

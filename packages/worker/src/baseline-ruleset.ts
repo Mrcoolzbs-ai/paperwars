@@ -716,11 +716,7 @@ export function createBaselineTurnResolver(): TurnResolver<
           rawPath.length > 40
         ) {
           orderResults.push(
-            rejection(
-              order.id,
-              'INVALID_ARMY_MOVEMENT',
-              'Укажи отряд и маршрут из 1–40 клеток.',
-            ),
+            rejection(order.id, 'INVALID_ARMY_MOVEMENT', 'Укажи отряд и маршрут из 1–40 клеток.'),
           );
           continue;
         }
@@ -813,15 +809,15 @@ export function createBaselineTurnResolver(): TurnResolver<
           ) {
             routeError = {
               code: 'ARMY_ROUTE_BLOCKED_BY_FOREIGN_TERRITORY',
-              message: 'Маршрут через чужую территорию станет доступен после реализации боевых приказов.',
+              message:
+                'Маршрут через чужую территорию станет доступен после реализации боевых приказов.',
             };
             break;
           }
           if (
             countries.some((candidate) =>
               (candidate.armies ?? []).some(
-                (other) =>
-                  other.id !== army.id && other.x === point.x && other.y === point.y,
+                (other) => other.id !== army.id && other.x === point.x && other.y === point.y,
               ),
             )
           ) {
