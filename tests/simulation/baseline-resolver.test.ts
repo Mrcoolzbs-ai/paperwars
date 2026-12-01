@@ -366,7 +366,7 @@ describe('baseline turn resolver', () => {
       id: 'army-invader', name: 'Атакующий', generalId: null,
       unitIds: ['unit-invader'], barracksCellId: 'barracks-invader',
       x: 0, y: 2, size: 'light', romanNumeral: 'I',
-      movementRange: 2, formedAtTurn: 1,
+      movementRange: 3, formedAtTurn: 1,
     } as ArmyState;
     const enemy = {
       ...base.countries[0]!,
