@@ -3180,7 +3180,6 @@
       const army = (own?.armies || []).find((item) => item.id === state.mapSelectedArmyId);
       const note = document.createElement('span');
       note.className = 'map-command-help';
-      const winter = state.mapView?.season === 'winter';
       const range = army ? Number(army.movementRange || 0) : 0;
       note.textContent = !army
         ? 'Отряд больше недоступен.'
@@ -4067,7 +4066,7 @@
           'Переместить ' + escapeHtml(army.name || 'отряд') + ' · до ' +
           String(army.movementRange) + ' клеток</button>';
       }).join('');
-      content += '<small>На суше; вода и чужая территория пока закрыты.</small></div>';
+      content += '<small>Суша зимой стоит 2, вода без моста — 2 вне зимы. Вражеский отряд можно встретить в конечной клетке.</small></div>';
     }
 
     menu.innerHTML = content;
@@ -5198,7 +5197,7 @@
         ' бойцов</strong><small>' + (commander ? 'Генерал: ' + escapeHtml(commander.name) + ' · ' + String(commander.stars) + '/6 ★' : 'Без генерала · тактическое управление ИИ') +
         ' · ' +
         army.size + ' · скорость ' + String(army.movementRange) +
-        ' клеток/ход · пока стоит у казармы</small></div>';
+        ' очков движения/ход</small></div>';
     }).join('');
     const principleRows = (system.principles || []).map((principle) =>
       '<li><strong>' + escapeHtml(principle.name) + '</strong>' +
