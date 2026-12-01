@@ -805,16 +805,21 @@ export function createBaselineTurnResolver(): TurnResolver<
           }
           const isWater = terrainCode !== 'l';
           const hasBridge = countries.some((candidate) =>
-            candidate.cells.some((cell) =>
-              cell.x === point.x &&
-              cell.y === point.y &&
-              (cell.structureType === 'bridge' || cell.buildingType === 'bridge'),
+            candidate.cells.some(
+              (cell) =>
+                cell.x === point.x &&
+                cell.y === point.y &&
+                (cell.structureType === 'bridge' || cell.buildingType === 'bridge'),
             ),
           );
           // Winter slows land; water costs one point in winter or with a bridge.
           movementCost += isWater
-            ? seasonInfo.season === 'winter' || hasBridge ? 1 : 2
-            : seasonInfo.season === 'winter' ? 2 : 1;
+            ? seasonInfo.season === 'winter' || hasBridge
+              ? 1
+              : 2
+            : seasonInfo.season === 'winter'
+              ? 2
+              : 1;
 
           const enemyArmyAtPoint = countries.some(
             (candidate) =>
@@ -829,7 +834,8 @@ export function createBaselineTurnResolver(): TurnResolver<
           if (foreignTerritory && !(isDestination && enemyArmyAtPoint)) {
             routeError = {
               code: 'ARMY_ROUTE_BLOCKED_BY_FOREIGN_TERRITORY',
-              message: 'Чужую территорию нельзя пересекать. Войти в клетку с вражеским отрядом можно только для начала столкновения.',
+              message:
+                'Чужую территорию нельзя пересекать. Войти в клетку с вражеским отрядом можно только для начала столкновения.',
             };
             break;
           }
@@ -842,7 +848,8 @@ export function createBaselineTurnResolver(): TurnResolver<
           if (occupiedByOtherArmy) {
             routeError = {
               code: 'ARMY_ROUTE_BLOCKED_BY_ARMY',
-              message: 'Клетка занята другим дружественным отрядом или встреча происходит не в конце маршрута.',
+              message:
+                'Клетка занята другим дружественным отрядом или встреча происходит не в конце маршрута.',
             };
             break;
           }
