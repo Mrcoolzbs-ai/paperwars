@@ -399,6 +399,18 @@ describe('baseline turn resolver', () => {
     );
     expect(invalid.orderResults[0]?.resultCode).toBe('INVALID_ARMY_ROUTE');
 
+    const loop = resolve(
+      state,
+      [createOrder('40000000-0000-4000-8000-000000000808', 'army_movement', {
+        x: 0,
+        y: 2,
+        armyId: 'army-route',
+        path: [{ x: 1, y: 2 }, { x: 0, y: 2 }],
+      })],
+      createRandom().source,
+    );
+    expect(loop.orderResults[0]?.resultCode).toBe('INVALID_ARMY_ROUTE');
+
     const validThenRepeat = resolve(
       state,
       [

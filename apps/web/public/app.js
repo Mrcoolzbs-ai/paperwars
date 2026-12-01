@@ -3402,7 +3402,6 @@
     drawMapCanvas($('#map-canvas'), false);
   }
 
-
   function setArmyMovementMode(army) {
     if (!state.campaign?.countryId || state.turnStatus?.ordersAccepting !== true) {
       showToast('Приём приказов сейчас закрыт.', true);
@@ -3415,12 +3414,13 @@
     state.mapHoveredCell = null;
     state.mapTooltipPinned = false;
     $('#map-command-toolbar')?.classList.remove('hidden');
-    $('.map-command-button').forEach((button) => button.classList.remove('active'));
+    $$('.map-command-button').forEach((button) => button.classList.remove('active'));
     closeMapContextMenu();
     refreshMapCommandTargets();
     renderMapCommandOptions();
     drawMapCanvas($('#map-canvas'), false);
   }
+
   function updateMapCellTooltip(cell, event, pinned = false) {
     if (!cell) {
       if (!state.mapTooltipPinned) hideMapCellTooltip();
@@ -3435,7 +3435,7 @@
         showMapCellTooltip(
           '<strong>Маршрут отряда</strong>' +
           '<span>' + target.path.length + ' клеток · стоимость ' +
-          (target.path.length * (winter ? 2 : 1)) + ' ОД движения</span>' +
+          (target.path.length * (winter ? 2 : 1)) + ' очков движения</span>' +
           '<small>ЛКМ — добавить приказ на перемещение.</small>',
           event.clientX, event.clientY, pinned,
         );

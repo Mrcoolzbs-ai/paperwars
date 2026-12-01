@@ -780,7 +780,7 @@ export function createBaselineTurnResolver(): TurnResolver<
         let previousX = army.x;
         let previousY = army.y;
         let routeError: { code: string; message: string } | null = null;
-        const visitedRouteCells = new Set<string>();
+        const visitedRouteCells = new Set<string>([coordinateKey(army.x, army.y)]);
         for (const point of route) {
           const key = coordinateKey(point.x, point.y);
           if (Math.abs(point.x - previousX) + Math.abs(point.y - previousY) !== 1) {
@@ -846,7 +846,7 @@ export function createBaselineTurnResolver(): TurnResolver<
             rejection(
               order.id,
               'ARMY_MOVEMENT_RANGE_EXCEEDED',
-              `Маршрут стоит ${movementCost} ОД движения, но отряду доступно ${army.movementRange}.`,
+              `Маршрут стоит ${movementCost} очков движения, но отряду доступно ${army.movementRange}.`,
             ),
           );
           continue;
