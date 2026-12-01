@@ -67,6 +67,7 @@
     mapCommandTargets: [],
     mapSelectedBuildingType: null,
     mapSelectedBarracks: null,
+    mapSelectedArmyId: null,
     mapHoveredCell: null,
     mapTooltipPinned: false,
   };
@@ -2980,6 +2981,57 @@
         if (!alreadyReserved) state.mapCommandTargets.push({ x: cell.x, y: cell.y });
       }
     }
+
+    if (mode === 'army_movement' && state.mapSelectedArmyId) {
+      const army = (own.armies || []).find((item) => item.id === state.mapSelectedArmyId);
+      if (!army) return;
+      const alreadyOrdered = (state.mapOrders || []).some((order) =>
+        order.type === 'army_movement' &&
+        order.status !== 'discarded' &&
+        order.payload?.armyId === army.id,
+      );
+      if (alreadyOrdered) return;
+
+      const winterCost = state.mapView.season === 'winter' ? 2 : 1;
+      const maxSteps = Math.floor(Number(army.movementRange || 0) / winterCost);
+      if (maxSteps < 1) return;
+
+      const foreignCells = new Set();
+      const occupiedByOtherArmies = new Set();
+      for (const country of state.mapView.countries || []) {
+        if (country.id !== own.id) {
+          for (const cell of country.cells || []) foreignCells.add(cell.x + ',' + cell.y);
+        }
+        for (const other of country.armies || []) {
+          if (other.id !== army.id) occupiedByOtherArmies.add(other.x + ',' + other.y);
+        }
+      }
+
+      const queue = [{ x: army.x, y: army.y, path: [] }];
+      const visited = new Set([army.x + ',' + army.y]);
+      const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+      for (let cursor = 0; cursor < queue.length; cursor += 1) {
+        const current = queue[cursor];
+        for (const [dx, dy] of directions) {
+          const x = current.x + dx;
+          const y = current.y + dy;
+          const key = x + ',' + y;
+          if (
+            visited.has(key) ||
+            !mapIsLand(x, y) ||
+            foreignCells.has(key) ||
+            occupiedByOtherArmies.has(key)
+          ) continue;
+
+          const path = [...current.path, { x, y }];
+          if (path.length > maxSteps) continue;
+          visited.add(key);
+          state.mapCommandTargets.push({ x, y, path });
+          queue.push({ x, y, path });
+        }
+      }
+      return;
+    }
   }
 
   function mapCommandTargetAt(x, y) {
@@ -3096,6 +3148,28 @@
       return;
     }
     host.classList.remove('hidden');
+
+    if (state.mapCommandMode === 'army_movement') {
+      const own = ownMapCountry();
+      const army = (own?.armies || []).find((item) => item.id === state.mapSelectedArmyId);
+      const note = document.createElement('span');
+      note.className = 'map-command-help';
+      const winter = state.mapView?.season === 'winter';
+      const range = army ? Math.floor(Number(army.movementRange || 0) / (winter ? 2 : 1)) : 0;
+      note.textContent = !army
+        ? 'Отряд больше недоступен.'
+        : state.mapCommandTargets.length
+          ? 'Выбери подсвеченную сухопутную клетку. Доступно до ' + range +
+            ' клеток' + (winter ? ' зимой (стоимость движения удвоена)' : '') + '. Чужая территория и вода пока закрыты.'
+          : 'Нет доступных клеток для перемещения в пределах скорости отряда.';
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'map-command-cancel';
+      cancel.textContent = 'Отмена';
+      cancel.addEventListener('click', clearMapCommandMode);
+      host.append(note, cancel);
+      return;
+    }
 
     if (state.mapCommandMode === 'colonization') {
       const note = document.createElement('span');
@@ -3284,6 +3358,7 @@
     state.mapCommandTargets = [];
     state.mapSelectedBuildingType = null;
     state.mapSelectedBarracks = null;
+    state.mapSelectedArmyId = null;
     state.mapHoveredCell = null;
     state.mapTooltipPinned = false;
     $('#map-command-options')?.classList.add('hidden');
@@ -3311,6 +3386,7 @@
     state.mapCommandMode = mode;
     state.mapSelectedBuildingType = null;
     state.mapSelectedBarracks = null;
+    state.mapSelectedArmyId = null;
     state.mapHoveredCell = null;
     state.mapTooltipPinned = false;
     $('#map-command-toolbar')?.classList.remove('hidden');
@@ -3326,12 +3402,46 @@
     drawMapCanvas($('#map-canvas'), false);
   }
 
+
+  function setArmyMovementMode(army) {
+    if (!state.campaign?.countryId || state.turnStatus?.ordersAccepting !== true) {
+      showToast('Приём приказов сейчас закрыт.', true);
+      return;
+    }
+    state.mapCommandMode = 'army_movement';
+    state.mapSelectedArmyId = army.id;
+    state.mapSelectedBuildingType = null;
+    state.mapSelectedBarracks = null;
+    state.mapHoveredCell = null;
+    state.mapTooltipPinned = false;
+    $('#map-command-toolbar')?.classList.remove('hidden');
+    $('.map-command-button').forEach((button) => button.classList.remove('active'));
+    closeMapContextMenu();
+    refreshMapCommandTargets();
+    renderMapCommandOptions();
+    drawMapCanvas($('#map-canvas'), false);
+  }
   function updateMapCellTooltip(cell, event, pinned = false) {
     if (!cell) {
       if (!state.mapTooltipPinned) hideMapCellTooltip();
       return;
     }
     state.mapHoveredCell = cell.x + ',' + cell.y;
+
+    if (state.mapCommandMode === 'army_movement') {
+      const target = mapCommandTargetAt(cell.x, cell.y);
+      if (target) {
+        const winter = state.mapView?.season === 'winter';
+        showMapCellTooltip(
+          '<strong>Маршрут отряда</strong>' +
+          '<span>' + target.path.length + ' клеток · стоимость ' +
+          (target.path.length * (winter ? 2 : 1)) + ' ОД движения</span>' +
+          '<small>ЛКМ — добавить приказ на перемещение.</small>',
+          event.clientX, event.clientY, pinned,
+        );
+        return;
+      }
+    }
 
     if (state.mapCommandMode === 'colonization' && mapCommandTargetAt(cell.x, cell.y)) {
       const region = mapColonizationRegion(cell.x, cell.y);
@@ -3381,6 +3491,18 @@
     if (!state.mapCommandMode) return false;
     if (!mapCommandTargetAt(cell.x, cell.y)) {
       showToast('Эта клетка не подходит для выбранного приказа.', true);
+      return true;
+    }
+
+    if (state.mapCommandMode === 'army_movement') {
+      const target = mapCommandTargetAt(cell.x, cell.y);
+      if (!target || !state.mapSelectedArmyId) return true;
+      void createMapOrder('army_movement', {
+        x: cell.x,
+        y: cell.y,
+        armyId: state.mapSelectedArmyId,
+        path: target.path,
+      });
       return true;
     }
 
@@ -3518,7 +3640,9 @@
             ? 'Приказ на найм генерала добавлен в список.'
             : type === 'army_formation'
               ? 'Приказ на формирование отряда добавлен в список.'
-              : 'Приказ строительства добавлен в список.');
+              : type === 'army_movement'
+                ? 'Приказ на перемещение отряда добавлен в список.'
+                : 'Приказ строительства добавлен в список.');
     } catch (error) {
       showToast(userErrorMessage(error) || 'Не удалось сохранить приказ.', true);
     }
@@ -3897,6 +4021,24 @@
       }
       content += '</div>';
     }
+    const armiesAtCell = (ownCountry?.armies || []).filter(
+      (army) => army.x === cell.x && army.y === cell.y,
+    );
+    const plannedArmyIds = new Set((state.mapOrders || [])
+      .filter((order) => order.type === 'army_movement' && order.status !== 'discarded')
+      .map((order) => order.payload?.armyId));
+    if (state.turnStatus?.ordersAccepting === true && actionsRemaining > 0 && armiesAtCell.length) {
+      content += '<div class="map-context-group"><span>ПЕРЕДВИЖЕНИЕ ОТРЯДА</span>';
+      content += armiesAtCell.map((army) => {
+        const planned = plannedArmyIds.has(army.id);
+        return '<button class="map-context-action" type="button" data-map-action="start-army-movement" data-army-id="' +
+          escapeHtml(army.id) + '"' + (planned ? ' disabled title="Приказ на этот отряд уже создан"' : '') + '>' +
+          'Переместить ' + escapeHtml(army.name || 'отряд') + ' · до ' +
+          String(army.movementRange) + ' клеток</button>';
+      }).join('');
+      content += '<small>На суше; вода и чужая территория пока закрыты.</small></div>';
+    }
+
     menu.innerHTML = content;
     menu.classList.remove('hidden');
     menu.style.left = Math.max(10, Math.min(clientX, window.innerWidth - 300)) + 'px';
@@ -3909,6 +4051,14 @@
         } else if (action === 'choose-spawn') {
           chooseSpawnCenter(cell.x, cell.y);
           closeMapContextMenu();
+        } else if (action === 'start-army-movement') {
+          const army = (ownCountry?.armies || []).find((item) => item.id === button.dataset.armyId);
+          if (!army) {
+            showToast('Отряд больше не найден.', true);
+            closeMapContextMenu();
+            return;
+          }
+          setArmyMovementMode(army);
         } else if (action === 'construction') {
           await createMapOrder('construction', {
             x: cell.x,
@@ -4265,6 +4415,27 @@
             ctx.lineWidth = hovered ? 2.5 : 1.4;
             ctx.fillRect(px + 1, py + 1, cellSize - 2, cellSize - 2);
             ctx.strokeRect(px + 1, py + 1, cellSize - 2, cellSize - 2);
+          } else if (state.mapCommandMode === 'army_movement') {
+            ctx.fillStyle = hovered ? 'rgba(31, 145, 132, .42)' : 'rgba(31, 145, 132, .20)';
+            ctx.strokeStyle = '#2c9b8e';
+            ctx.lineWidth = hovered ? 2.5 : 1.4;
+            ctx.fillRect(px + 1, py + 1, cellSize - 2, cellSize - 2);
+            ctx.strokeRect(px + 1, py + 1, cellSize - 2, cellSize - 2);
+            if (hovered && Array.isArray(target.path)) {
+              const army = (ownMapCountry()?.armies || []).find(
+                (item) => item.id === state.mapSelectedArmyId,
+              );
+              if (army) {
+                ctx.strokeStyle = '#1f9184';
+                ctx.lineWidth = Math.max(2, cellSize * .10);
+                ctx.beginPath();
+                ctx.moveTo(left + (army.x + .5) * cellSize, top + (army.y + .5) * cellSize);
+                for (const point of target.path) {
+                  ctx.lineTo(left + (point.x + .5) * cellSize, top + (point.y + .5) * cellSize);
+                }
+                ctx.stroke();
+              }
+            }
           }
           ctx.restore();
         }
@@ -4665,6 +4836,7 @@
       unit_recruitment: 'Найм юнита',
       general_recruitment: 'Найм генерала',
       army_formation: 'Формирование отряда',
+      army_movement: 'Перемещение отряда',
     };
     return labels[type] || type || 'Приказ';
   }

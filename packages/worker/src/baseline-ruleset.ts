@@ -448,6 +448,7 @@ export function createBaselineTurnResolver(): TurnResolver<
     const events: BaselineGameEvent[] = [];
     const orderResults: OrderResolution[] = [];
     const actionsUsedByCountry = new Map<string, number>();
+    const movedArmies = new Set<string>();
     let colonizedCells = 0;
     let discoveriesRolled = 0;
     let constructions = 0;
@@ -701,6 +702,190 @@ export function createBaselineTurnResolver(): TurnResolver<
         orderResults.push(
           rejection(order.id, 'INVALID_COORDINATES', 'Координаты приказа находятся вне карты.'),
         );
+        continue;
+      }
+
+
+      if (order.type === 'army_movement') {
+        const armyId = order.payload['armyId'];
+        const rawPath = order.payload['path'];
+        if (
+          typeof armyId !== 'string' ||
+          armyId.trim().length === 0 ||
+          !Array.isArray(rawPath) ||
+          rawPath.length < 1 ||
+          rawPath.length > 40
+        ) {
+          orderResults.push(
+            rejection(
+              order.id,
+              'INVALID_ARMY_MOVEMENT',
+              'Укажи отряд и маршрут из 1–40 клеток.',
+            ),
+          );
+          continue;
+        }
+
+        const army = country.armies.find((candidate) => candidate.id === armyId);
+        if (army === undefined) {
+          orderResults.push(
+            rejection(order.id, 'ARMY_NOT_FOUND', 'Отряд не найден в твоём государстве.'),
+          );
+          continue;
+        }
+        if (movedArmies.has(army.id)) {
+          orderResults.push(
+            rejection(order.id, 'ARMY_ALREADY_MOVED', 'Этот отряд уже перемещался в текущем ходу.'),
+          );
+          continue;
+        }
+
+        const route: Array<{ x: number; y: number }> = [];
+        let invalidRoutePoint = false;
+        for (const value of rawPath) {
+          if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+            invalidRoutePoint = true;
+            break;
+          }
+          const point = value as Record<string, unknown>;
+          const pointX = point['x'];
+          const pointY = point['y'];
+          if (
+            !isCoordinate(pointX) ||
+            !isCoordinate(pointY) ||
+            pointX >= mapWidth ||
+            pointY >= mapHeight
+          ) {
+            invalidRoutePoint = true;
+            break;
+          }
+          route.push({ x: pointX, y: pointY });
+        }
+        if (
+          invalidRoutePoint ||
+          route.length !== rawPath.length ||
+          route[route.length - 1]?.x !== x ||
+          route[route.length - 1]?.y !== y
+        ) {
+          orderResults.push(
+            rejection(
+              order.id,
+              'INVALID_ARMY_ROUTE',
+              'Маршрут должен состоять из соседних клеток и заканчиваться в указанной точке.',
+            ),
+          );
+          continue;
+        }
+
+        let previousX = army.x;
+        let previousY = army.y;
+        let routeError: { code: string; message: string } | null = null;
+        const visitedRouteCells = new Set<string>();
+        for (const point of route) {
+          const key = coordinateKey(point.x, point.y);
+          if (Math.abs(point.x - previousX) + Math.abs(point.y - previousY) !== 1) {
+            routeError = {
+              code: 'INVALID_ARMY_ROUTE',
+              message: 'Каждый следующий шаг маршрута должен вести в соседнюю клетку по стороне.',
+            };
+            break;
+          }
+          if (visitedRouteCells.has(key)) {
+            routeError = {
+              code: 'INVALID_ARMY_ROUTE',
+              message: 'Маршрут не должен проходить через одну клетку повторно.',
+            };
+            break;
+          }
+          visitedRouteCells.add(key);
+          if (terrain[point.y * mapWidth + point.x] !== 'l') {
+            routeError = {
+              code: 'ARMY_CANNOT_CROSS_WATER',
+              message: 'Этот маршрут проходит через воду или реку. Переправы пока не реализованы.',
+            };
+            break;
+          }
+          if (
+            countries.some(
+              (candidate) =>
+                candidate.id !== country.id &&
+                candidate.cells.some((cell) => cell.x === point.x && cell.y === point.y),
+            )
+          ) {
+            routeError = {
+              code: 'ARMY_ROUTE_BLOCKED_BY_FOREIGN_TERRITORY',
+              message: 'Маршрут через чужую территорию станет доступен после реализации боевых приказов.',
+            };
+            break;
+          }
+          if (
+            countries.some((candidate) =>
+              (candidate.armies ?? []).some(
+                (other) =>
+                  other.id !== army.id && other.x === point.x && other.y === point.y,
+              ),
+            )
+          ) {
+            routeError = {
+              code: 'ARMY_ROUTE_BLOCKED_BY_ARMY',
+              message: 'Маршрут занят другим отрядом.',
+            };
+            break;
+          }
+          previousX = point.x;
+          previousY = point.y;
+        }
+        if (routeError !== null) {
+          orderResults.push(rejection(order.id, routeError.code, routeError.message));
+          continue;
+        }
+
+        const movementCost = route.length * (seasonInfo.season === 'winter' ? 2 : 1);
+        if (movementCost > army.movementRange) {
+          orderResults.push(
+            rejection(
+              order.id,
+              'ARMY_MOVEMENT_RANGE_EXCEEDED',
+              `Маршрут стоит ${movementCost} ОД движения, но отряду доступно ${army.movementRange}.`,
+            ),
+          );
+          continue;
+        }
+
+        const origin = { x: army.x, y: army.y };
+        country.armies = country.armies.map((candidate) =>
+          candidate.id === army.id ? { ...candidate, x, y } : candidate,
+        );
+        movedArmies.add(army.id);
+        emit(order.id, country.id, 'army.moved', {
+          orderId: order.id,
+          countryId: country.id,
+          armyId: army.id,
+          armyName: army.name,
+          from: origin,
+          to: { x, y },
+          route,
+          steps: route.length,
+          movementCost,
+          movementRange: army.movementRange,
+          season: seasonInfo.season,
+        });
+        orderResults.push({
+          orderId: order.id,
+          status: 'accepted',
+          resultCode: 'ARMY_MOVED',
+          message: `${army.name} переместился на ${route.length} клеток.`,
+          data: {
+            armyId: army.id,
+            from: origin,
+            to: { x, y },
+            route,
+            steps: route.length,
+            movementCost,
+            movementRange: army.movementRange,
+            season: seasonInfo.season,
+          },
+        });
         continue;
       }
 
