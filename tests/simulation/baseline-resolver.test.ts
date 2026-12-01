@@ -4,6 +4,7 @@ import {
   createBaselineRuleset,
   createBaselineTurnResolver,
   getBaselineSeasonForTurn,
+  type ArmyState,
   type BaselineWorldState,
 } from '@paper-wars/worker';
 import { describe, expect, it } from 'vitest';
@@ -304,7 +305,7 @@ describe('baseline turn resolver', () => {
       romanNumeral: 'I',
       movementRange: 1,
       formedAtTurn: 1,
-    } as never;
+    } as ArmyState;
     const state = {
       ...base,
       countries: base.countries.map((country) => ({
@@ -366,7 +367,7 @@ describe('baseline turn resolver', () => {
       unitIds: ['unit-invader'], barracksCellId: 'barracks-invader',
       x: 0, y: 2, size: 'light', romanNumeral: 'I',
       movementRange: 2, formedAtTurn: 1,
-    } as never;
+    } as ArmyState;
     const enemy = {
       ...base.countries[0]!,
       id: '20000000-0000-4000-8000-000000000099',
