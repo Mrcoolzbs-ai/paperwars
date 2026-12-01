@@ -434,6 +434,7 @@ describe('baseline turn resolver', () => {
       'ARMY_ALREADY_MOVED',
     ]);
   });
+
   it('recruits a science-qualified unit at a barracks and persists its garrison', () => {
     const state = createEconomyState([
       economyCell('gold', 0, 0, 0, 'gold_mine'),

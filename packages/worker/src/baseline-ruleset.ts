@@ -705,7 +705,6 @@ export function createBaselineTurnResolver(): TurnResolver<
         continue;
       }
 
-
       if (order.type === 'army_movement') {
         const armyId = order.payload['armyId'];
         const rawPath = order.payload['path'];
