@@ -2564,6 +2564,15 @@
     return terrainCodeAt(x, y) === 'l';
   }
 
+  function mapHasBridgeAt(x, y) {
+    return (state.mapView?.countries || []).some((country) =>
+      (country.cells || []).some((cell) =>
+        cell.x === x && cell.y === y &&
+        (cell.structureType === 'bridge' || cell.buildingType === 'bridge'),
+      ),
+    );
+  }
+
   function mapAdjacentWaterCount(x, y) {
     let count = 0;
     const width = state.mapView?.width || 0;
@@ -2992,42 +3001,59 @@
       );
       if (alreadyOrdered) return;
 
-      const winterCost = state.mapView.season === 'winter' ? 2 : 1;
-      const maxSteps = Math.floor(Number(army.movementRange || 0) / winterCost);
-      if (maxSteps < 1) return;
-
+      const maxCost = Number(army.movementRange || 0);
+      if (maxCost < 1) return;
+      const winter = state.mapView.season === 'winter';
       const foreignCells = new Set();
-      const occupiedByOtherArmies = new Set();
+      const enemyArmyCells = new Set();
+      const friendlyArmyCells = new Set();
       for (const country of state.mapView.countries || []) {
         if (country.id !== own.id) {
           for (const cell of country.cells || []) foreignCells.add(cell.x + ',' + cell.y);
-        }
-        for (const other of country.armies || []) {
-          if (other.id !== army.id) occupiedByOtherArmies.add(other.x + ',' + other.y);
+          for (const other of country.armies || []) enemyArmyCells.add(other.x + ',' + other.y);
+        } else {
+          for (const other of country.armies || []) {
+            if (other.id !== army.id) friendlyArmyCells.add(other.x + ',' + other.y);
+          }
         }
       }
 
-      const queue = [{ x: army.x, y: army.y, path: [] }];
-      const visited = new Set([army.x + ',' + army.y]);
+      const startKey = army.x + ',' + army.y;
+      const queue = [{ x: army.x, y: army.y, path: [], cost: 0 }];
+      const bestCost = new Map([[startKey, 0]]);
       const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-      for (let cursor = 0; cursor < queue.length; cursor += 1) {
-        const current = queue[cursor];
+      while (queue.length) {
+        queue.sort((left, right) => left.cost - right.cost);
+        const current = queue.shift();
+        if (!current) break;
+        const currentKey = current.x + ',' + current.y;
+        if (current.cost !== bestCost.get(currentKey)) continue;
+
         for (const [dx, dy] of directions) {
           const x = current.x + dx;
           const y = current.y + dy;
+          if (x < 0 || y < 0 || x >= state.mapView.width || y >= state.mapView.height) continue;
           const key = x + ',' + y;
-          if (
-            visited.has(key) ||
-            !mapIsLand(x, y) ||
-            foreignCells.has(key) ||
-            occupiedByOtherArmies.has(key)
-          ) continue;
+          if (friendlyArmyCells.has(key)) continue;
+          const enemyAtDestination = enemyArmyCells.has(key);
+          if (foreignCells.has(key) && !enemyAtDestination) continue;
+          const terrain = terrainCodeAt(x, y);
+          const isWater = terrain === 'w' || terrain === 'r';
+          if (terrain !== 'l' && !isWater) continue;
+          const hasBridge = isWater && mapHasBridgeAt(x, y);
+          const stepCost = isWater
+            ? winter || hasBridge ? 1 : 2
+            : winter ? 2 : 1;
+          const nextCost = current.cost + stepCost;
+          if (nextCost > maxCost || nextCost >= (bestCost.get(key) ?? Infinity)) continue;
 
           const path = [...current.path, { x, y }];
-          if (path.length > maxSteps) continue;
-          visited.add(key);
-          state.mapCommandTargets.push({ x, y, path });
-          queue.push({ x, y, path });
+          bestCost.set(key, nextCost);
+          state.mapCommandTargets = state.mapCommandTargets.filter(
+            (target) => target.x !== x || target.y !== y,
+          );
+          state.mapCommandTargets.push({ x, y, path, cost: nextCost });
+          if (!enemyAtDestination) queue.push({ x, y, path, cost: nextCost });
         }
       }
       return;
@@ -3155,12 +3181,12 @@
       const note = document.createElement('span');
       note.className = 'map-command-help';
       const winter = state.mapView?.season === 'winter';
-      const range = army ? Math.floor(Number(army.movementRange || 0) / (winter ? 2 : 1)) : 0;
+      const range = army ? Number(army.movementRange || 0) : 0;
       note.textContent = !army
         ? 'Отряд больше недоступен.'
         : state.mapCommandTargets.length
-          ? 'Выбери подсвеченную сухопутную клетку. Доступно до ' + range +
-            ' клеток' + (winter ? ' зимой (стоимость движения удвоена)' : '') + '. Чужая территория и вода пока закрыты.'
+          ? 'Выбери подсвеченную клетку. Лимит — ' + range +
+            ' очков движения. Зимой суша стоит 2, вода — 1; в другие сезоны вода без моста — 2. Вражеский отряд можно встретить в конечной клетке.'
           : 'Нет доступных клеток для перемещения в пределах скорости отряда.';
       const cancel = document.createElement('button');
       cancel.type = 'button';
@@ -3431,11 +3457,11 @@
     if (state.mapCommandMode === 'army_movement') {
       const target = mapCommandTargetAt(cell.x, cell.y);
       if (target) {
-        const winter = state.mapView?.season === 'winter';
         showMapCellTooltip(
           '<strong>Маршрут отряда</strong>' +
           '<span>' + target.path.length + ' клеток · стоимость ' +
-          (target.path.length * (winter ? 2 : 1)) + ' очков движения</span>' +
+          target.cost + ' очков движения</span>' +
+          '<small>Зимой суша стоит 2, вода — 1; в остальные сезоны вода без моста стоит 2.</small>' +
           '<small>ЛКМ — добавить приказ на перемещение.</small>',
           event.clientX, event.clientY, pinned,
         );
@@ -3880,8 +3906,8 @@
             return '<div class="map-context-unit-row"><strong>' +
               army.romanNumeral + ' · ' + escapeHtml(army.name) + ' · ' +
               String(army.unitIds.length) + ' бойцов</strong><small>' +
-              escapeHtml(commander?.name || 'Генерал') + ' · ' +
-              String(commander?.stars ?? '—') + '/6 звёзд · Скорость ' +
+              (commander ? escapeHtml(commander.name) + ' · ' + String(commander.stars) + '/6 звёзд' : 'Без генерала · тактическое управление ИИ') +
+              ' · Скорость ' +
               String(army.movementRange) + '</small></div>';
           }).join('');
           content += '</div>';
@@ -3913,13 +3939,18 @@
           '>Нанять генерала · качество 0–6 определит сервер</button>' +
           '<small>Содержание зависит от качества: от 2 до 34 монет за ход. Выбрать качество и перебросить результат нельзя.</small></div>';
 
-        if (unassignedUnits.length && unassignedGenerals.length) {
+        if (unassignedUnits.length) {
           content += '<div class="map-context-group"><span>ФОРМИРОВАНИЕ ОТРЯДА · 1 ОД</span>';
-          content += '<label class="map-context-field">Командир<select id="army-general-select">' +
-            unassignedGenerals.map((general) =>
-              '<option value="' + escapeHtml(general.id) + '">' +
-              escapeHtml(general.name) + ' · ' + String(general.stars) + '/6 ★</option>',
-            ).join('') + '</select></label>';
+          if (unassignedGenerals.length) {
+            content += '<label class="map-context-field">Командир (необязательно)<select id="army-general-select">' +
+              '<option value="">Без генерала — управление ИИ</option>' +
+              unassignedGenerals.map((general) =>
+                '<option value="' + escapeHtml(general.id) + '">' +
+                escapeHtml(general.name) + ' · ' + String(general.stars) + '/6 ★</option>',
+              ).join('') + '</select></label>';
+          } else {
+            content += '<small>Свободных генералов нет. Без генерала отрядом в бою будет руководить простой ИИ.</small>';
+          }
           content += '<small>Выбери от 1 до 40 свободных бойцов этой казармы. Каждый боец может входить только в один отряд.</small>';
           content += unassignedUnits.map((unit) => {
             const stats = combatUnitStatsForUi(unit.type, scienceLevel);
@@ -3933,7 +3964,7 @@
             (actionsRemaining <= 0 ? ' disabled title="Недостаточно очков действий"' : '') +
             '>Сформировать отряд</button>';
         } else {
-          content += '<div class="map-context-group"><span>ФОРМИРОВАНИЕ ОТРЯДА</span><small>Нужны свободные бойцы и свободный генерал в этой казарме.</small></div>';
+          content += '<div class="map-context-group"><span>ФОРМИРОВАНИЕ ОТРЯДА</span><small>Нужны свободные бойцы в этой казарме. Генерал необязателен.</small></div>';
         }
       }
       if (actionsRemaining > 0 && isLand && !ownedCell.structureType) {
@@ -4082,17 +4113,17 @@
           const unitIds = Array.from(
             menu.querySelectorAll('[data-army-unit-id]:checked'),
           ).map((input) => input.dataset.armyUnitId).filter(Boolean);
-          const generalId = menu.querySelector('#army-general-select')?.value;
+          const generalId = menu.querySelector('#army-general-select')?.value || null;
           const name = menu.querySelector('#army-name-input')?.value.trim();
-          if (unitIds.length < 1 || unitIds.length > 40 || !generalId) {
-            showToast('Выбери от 1 до 40 юнитов и свободного генерала.', true);
+          if (unitIds.length < 1 || unitIds.length > 40) {
+            showToast('Выбери от 1 до 40 юнитов.', true);
             return;
           }
           await createMapOrder('army_formation', {
             x: cell.x,
             y: cell.y,
             unitIds,
-            generalId,
+            ...(generalId ? { generalId } : {}),
             ...(name ? { name } : {}),
           });
         } else if (action === 'colonization') {
@@ -5164,8 +5195,8 @@
       const commander = generals.find((general) => general.id === army.generalId);
       return '<div class="country-doc-unit-item"><strong>' + army.romanNumeral +
         ' · ' + escapeHtml(army.name) + ' · ' + String(army.unitIds.length) +
-        ' бойцов</strong><small>Генерал: ' + escapeHtml(commander?.name || '—') +
-        ' · ' + String(commander?.stars ?? '—') + '/6 ★ · ' +
+        ' бойцов</strong><small>' + (commander ? 'Генерал: ' + escapeHtml(commander.name) + ' · ' + String(commander.stars) + '/6 ★' : 'Без генерала · тактическое управление ИИ') +
+        ' · ' +
         army.size + ' · скорость ' + String(army.movementRange) +
         ' клеток/ход · пока стоит у казармы</small></div>';
     }).join('');

@@ -69,7 +69,7 @@ export interface ArmySizeProfile {
 export interface ArmyState {
   readonly id: string;
   readonly name: string;
-  readonly generalId: string;
+  readonly generalId: string | null;
   readonly unitIds: readonly string[];
   readonly barracksCellId: string;
   readonly x: number;

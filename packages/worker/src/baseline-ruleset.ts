@@ -32,7 +32,7 @@ export interface BaselineCellState {
   readonly population: number;
   readonly buildingType: string | null;
   /** Overlay structure sharing the cell with its main building. */
-  readonly structureType?: 'greenhouse' | 'dam' | null;
+  readonly structureType?: 'greenhouse' | 'dam' | 'bridge' | null;
   /** Seasonal flood state, persisted in the world snapshot. */
   readonly flooded?: boolean;
   /** Hydrated from the relational ownership projection for colony lifecycle handling. */
@@ -775,8 +775,10 @@ export function createBaselineTurnResolver(): TurnResolver<
         let previousX = army.x;
         let previousY = army.y;
         let routeError: { code: string; message: string } | null = null;
+        let movementCost = 0;
         const visitedRouteCells = new Set<string>([coordinateKey(army.x, army.y)]);
-        for (const point of route) {
+        for (const [routeIndex, point] of route.entries()) {
+          const isDestination = routeIndex === route.length - 1;
           const key = coordinateKey(point.x, point.y);
           if (Math.abs(point.x - previousX) + Math.abs(point.y - previousY) !== 1) {
             routeError = {
@@ -793,37 +795,54 @@ export function createBaselineTurnResolver(): TurnResolver<
             break;
           }
           visitedRouteCells.add(key);
-          if (terrain[point.y * mapWidth + point.x] !== 'l') {
+          const terrainCode = terrain[point.y * mapWidth + point.x];
+          if (terrainCode !== 'l' && terrainCode !== 'w' && terrainCode !== 'r') {
             routeError = {
-              code: 'ARMY_CANNOT_CROSS_WATER',
-              message: 'Этот маршрут проходит через воду или реку. Переправы пока не реализованы.',
+              code: 'INVALID_ARMY_TERRAIN',
+              message: 'Маршрут содержит неизвестный тип местности.',
             };
             break;
           }
-          if (
-            countries.some(
-              (candidate) =>
-                candidate.id !== country.id &&
-                candidate.cells.some((cell) => cell.x === point.x && cell.y === point.y),
-            )
-          ) {
+          const isWater = terrainCode !== 'l';
+          const hasBridge = countries.some((candidate) =>
+            candidate.cells.some((cell) =>
+              cell.x === point.x &&
+              cell.y === point.y &&
+              (cell.structureType === 'bridge' || cell.buildingType === 'bridge'),
+            ),
+          );
+          // Winter slows land; water costs one point in winter or with a bridge.
+          movementCost += isWater
+            ? seasonInfo.season === 'winter' || hasBridge ? 1 : 2
+            : seasonInfo.season === 'winter' ? 2 : 1;
+
+          const enemyArmyAtPoint = countries.some(
+            (candidate) =>
+              candidate.id !== country.id &&
+              (candidate.armies ?? []).some((other) => other.x === point.x && other.y === point.y),
+          );
+          const foreignTerritory = countries.some(
+            (candidate) =>
+              candidate.id !== country.id &&
+              candidate.cells.some((cell) => cell.x === point.x && cell.y === point.y),
+          );
+          if (foreignTerritory && !(isDestination && enemyArmyAtPoint)) {
             routeError = {
               code: 'ARMY_ROUTE_BLOCKED_BY_FOREIGN_TERRITORY',
-              message:
-                'Маршрут через чужую территорию станет доступен после реализации боевых приказов.',
+              message: 'Чужую территорию нельзя пересекать. Войти в клетку с вражеским отрядом можно только для начала столкновения.',
             };
             break;
           }
-          if (
-            countries.some((candidate) =>
-              (candidate.armies ?? []).some(
-                (other) => other.id !== army.id && other.x === point.x && other.y === point.y,
-              ),
-            )
-          ) {
+          const occupiedByOtherArmy = countries.some((candidate) =>
+            (candidate.armies ?? []).some((other) => {
+              if (other.id === army.id || other.x !== point.x || other.y !== point.y) return false;
+              return candidate.id === country.id || !isDestination;
+            }),
+          );
+          if (occupiedByOtherArmy) {
             routeError = {
               code: 'ARMY_ROUTE_BLOCKED_BY_ARMY',
-              message: 'Маршрут занят другим отрядом.',
+              message: 'Клетка занята другим дружественным отрядом или встреча происходит не в конце маршрута.',
             };
             break;
           }
@@ -834,8 +853,6 @@ export function createBaselineTurnResolver(): TurnResolver<
           orderResults.push(rejection(order.id, routeError.code, routeError.message));
           continue;
         }
-
-        const movementCost = route.length * (seasonInfo.season === 'winter' ? 2 : 1);
         if (movementCost > army.movementRange) {
           orderResults.push(
             rejection(
@@ -1120,21 +1137,28 @@ export function createBaselineTurnResolver(): TurnResolver<
           continue;
         }
         const rawUnitIds = order.payload['unitIds'];
-        const generalId = order.payload['generalId'];
+        const suppliedGeneralId = order.payload['generalId'];
+        const generalId =
+          typeof suppliedGeneralId === 'string' && suppliedGeneralId.trim().length > 0
+            ? suppliedGeneralId.trim()
+            : null;
+        const invalidGeneralId =
+          suppliedGeneralId !== undefined &&
+          suppliedGeneralId !== null &&
+          (typeof suppliedGeneralId !== 'string' || suppliedGeneralId.trim().length === 0);
         if (
           !Array.isArray(rawUnitIds) ||
           rawUnitIds.length < 1 ||
           rawUnitIds.length > 40 ||
           !rawUnitIds.every((id) => typeof id === 'string' && id.trim().length > 0) ||
           new Set(rawUnitIds).size !== rawUnitIds.length ||
-          typeof generalId !== 'string' ||
-          generalId.trim().length === 0
+          invalidGeneralId
         ) {
           orderResults.push(
             rejection(
               order.id,
               'INVALID_ARMY_COMPOSITION',
-              'Для отряда выбери от 1 до 40 разных юнитов и одного генерала.',
+              'Для отряда выбери от 1 до 40 разных юнитов; генерал необязателен.',
             ),
           );
           continue;
@@ -1171,14 +1195,17 @@ export function createBaselineTurnResolver(): TurnResolver<
           );
           continue;
         }
-        const general = country.generals.find((candidate) => candidate.id === generalId);
-        if (general === undefined) {
+        const general =
+          generalId === null
+            ? undefined
+            : country.generals.find((candidate) => candidate.id === generalId);
+        if (generalId !== null && general === undefined) {
           orderResults.push(
             rejection(order.id, 'GENERAL_NOT_FOUND', 'Выбранный генерал не найден в государстве.'),
           );
           continue;
         }
-        if (general.armyId !== undefined && general.armyId !== null) {
+        if (general !== undefined && general.armyId !== undefined && general.armyId !== null) {
           orderResults.push(
             rejection(
               order.id,
@@ -1188,7 +1215,7 @@ export function createBaselineTurnResolver(): TurnResolver<
           );
           continue;
         }
-        if (general.barracksCellId !== barracks.id) {
+        if (general !== undefined && general.barracksCellId !== barracks.id) {
           orderResults.push(
             rejection(
               order.id,
@@ -1240,9 +1267,11 @@ export function createBaselineTurnResolver(): TurnResolver<
         country.units = country.units.map((unit) =>
           rawUnitIds.includes(unit.id) ? { ...unit, armyId } : unit,
         );
-        country.generals = country.generals.map((candidate) =>
-          candidate.id === generalId ? { ...candidate, armyId } : candidate,
-        );
+        if (generalId !== null) {
+          country.generals = country.generals.map((candidate) =>
+            candidate.id === generalId ? { ...candidate, armyId } : candidate,
+          );
+        }
         country.armies.push(army);
         emit(order.id, country.id, 'army.formed', {
           orderId: order.id,
@@ -1263,7 +1292,10 @@ export function createBaselineTurnResolver(): TurnResolver<
           orderId: order.id,
           status: 'accepted',
           resultCode: 'ARMY_FORMED',
-          message: `${army.name} сформирован: ${profile.size} отряд, ${units.length} юнитов. Командует ${general.name}.`,
+          message:
+            general === undefined
+              ? `${army.name} сформирован: ${profile.size} отряд, ${units.length} юнитов. Без генерала — боевыми действиями будет управлять ИИ.`
+              : `${army.name} сформирован: ${profile.size} отряд, ${units.length} юнитов. Командует ${general.name}.`,
           data: {
             armyId,
             name: army.name,
