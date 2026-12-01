@@ -823,6 +823,7 @@ describe('baseline turn resolver', () => {
 
   it('allows an army without a general and marks it as AI-commanded', () => {
     const state = createEconomyState([
+      economyCell('gold', 0, 0, 0, 'gold_mine'),
       economyCell('barracks', 1, 1, 0, 'barracks'),
       economyCell('science', 2, 1, 0, 'science'),
       economyCell('residents', 3, 3, 20),
