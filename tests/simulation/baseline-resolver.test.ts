@@ -4,6 +4,7 @@ import {
   createBaselineRuleset,
   createBaselineTurnResolver,
   getBaselineSeasonForTurn,
+  type ArmyState,
   type BaselineWorldState,
 } from '@paper-wars/worker';
 import { describe, expect, it } from 'vitest';
@@ -171,6 +172,458 @@ function createSeasonState(
 }
 
 describe('baseline turn resolver', () => {
+  it('moves an army along a validated land route and emits an army.moved event', () => {
+    const base = createState('l'.repeat(25));
+    const army = {
+      id: 'army-one',
+      name: 'Первая дружина',
+      generalId: 'general-one',
+      unitIds: ['unit-one'],
+      barracksCellId: 'barracks-one',
+      x: 0,
+      y: 2,
+      size: 'light',
+      romanNumeral: 'I',
+      movementRange: 7,
+      formedAtTurn: 1,
+    } as never;
+    const state: BaselineWorldState = {
+      ...base,
+      countries: base.countries.map((country) => ({
+        ...country,
+        units: [],
+        generals: [],
+        armies: [army],
+      })),
+    };
+    const route = [
+      { x: 1, y: 2 },
+      { x: 2, y: 2 },
+      { x: 3, y: 2 },
+    ];
+    const result = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000801', 'army_movement', {
+          x: 3,
+          y: 2,
+          armyId: 'army-one',
+          path: route,
+        }),
+      ],
+      createRandom().source,
+    );
+
+    expect(result.orderResults[0]).toMatchObject({
+      status: 'accepted',
+      resultCode: 'ARMY_MOVED',
+      data: {
+        armyId: 'army-one',
+        from: { x: 0, y: 2 },
+        to: { x: 3, y: 2 },
+        steps: 3,
+        movementCost: 3,
+      },
+    });
+    expect(result.nextState.countries[0]?.armies?.[0]).toMatchObject({ x: 3, y: 2 });
+    expect(result.events.find((event) => event.type === 'army.moved')?.payload).toMatchObject({
+      armyId: 'army-one',
+      route,
+      movementCost: 3,
+    });
+  });
+
+  it('charges double movement points for every land cell in winter', () => {
+    const base = createState('l'.repeat(25));
+    const army = {
+      id: 'army-winter',
+      name: 'Зимний отряд',
+      generalId: 'general-winter',
+      unitIds: ['unit-winter'],
+      barracksCellId: 'barracks-winter',
+      x: 0,
+      y: 2,
+      size: 'light',
+      romanNumeral: 'I',
+      movementRange: 7,
+      formedAtTurn: 1,
+    } as never;
+    const state: BaselineWorldState = {
+      ...base,
+      turnNumber: 19,
+      countries: base.countries.map((country) => ({
+        ...country,
+        units: [],
+        generals: [],
+        armies: [army],
+      })),
+    };
+    const route = [
+      { x: 1, y: 2 },
+      { x: 2, y: 2 },
+      { x: 3, y: 2 },
+      { x: 4, y: 2 },
+    ];
+    const result = resolve(
+      state,
+      [
+        createOrder(
+          '40000000-0000-4000-8000-000000000802',
+          'army_movement',
+          {
+            x: 4,
+            y: 2,
+            armyId: 'army-winter',
+            path: route,
+          },
+          19,
+        ),
+      ],
+      createRandom([], 19).source,
+    );
+
+    expect(result.orderResults[0]).toMatchObject({
+      status: 'rejected',
+      resultCode: 'ARMY_MOVEMENT_RANGE_EXCEEDED',
+    });
+    expect(result.nextState.countries[0]?.armies?.[0]).toMatchObject({ x: 0, y: 2 });
+  });
+
+  it('charges water at double cost outside winter and normal cost in winter or on a bridge', () => {
+    const waterTerrain = 'l'.repeat(25).split('');
+    waterTerrain[2 * 5 + 1] = 'w';
+    const base = createState(waterTerrain.join(''));
+    const army = {
+      id: 'army-water-cost',
+      name: 'Переправа',
+      generalId: null,
+      unitIds: ['unit-water-cost'],
+      barracksCellId: 'barracks-water-cost',
+      x: 0,
+      y: 2,
+      size: 'light',
+      romanNumeral: 'I',
+      movementRange: 1,
+      formedAtTurn: 1,
+    } as ArmyState;
+    const state = {
+      ...base,
+      countries: base.countries.map((country) => ({
+        ...country,
+        units: [],
+        generals: [],
+        armies: [army],
+      })),
+    };
+    const waterRoute = [{ x: 1, y: 2 }];
+    const normal = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000809', 'army_movement', {
+          x: 1,
+          y: 2,
+          armyId: army.id,
+          path: waterRoute,
+        }),
+      ],
+      createRandom().source,
+    );
+    expect(normal.orderResults[0]?.resultCode).toBe('ARMY_MOVEMENT_RANGE_EXCEEDED');
+
+    const winter = resolve(
+      { ...state, turnNumber: 19 },
+      [
+        createOrder(
+          '40000000-0000-4000-8000-000000000810',
+          'army_movement',
+          {
+            x: 1,
+            y: 2,
+            armyId: army.id,
+            path: waterRoute,
+          },
+          19,
+        ),
+      ],
+      createRandom([], 19).source,
+    );
+    expect(winter.orderResults[0]).toMatchObject({
+      status: 'accepted',
+      resultCode: 'ARMY_MOVED',
+      data: { movementCost: 1 },
+    });
+
+    const bridged = {
+      ...state,
+      countries: state.countries.map((country, index) => ({
+        ...country,
+        cells:
+          index === 0
+            ? [
+                ...country.cells,
+                {
+                  id: 'bridge-cell',
+                  x: 1,
+                  y: 2,
+                  population: 0,
+                  buildingType: null,
+                  structureType: 'bridge',
+                },
+              ]
+            : country.cells,
+      })),
+    };
+    const bridgeResult = resolve(
+      bridged as BaselineWorldState,
+      [
+        createOrder('40000000-0000-4000-8000-000000000811', 'army_movement', {
+          x: 1,
+          y: 2,
+          armyId: army.id,
+          path: waterRoute,
+        }),
+      ],
+      createRandom().source,
+    );
+    expect(bridgeResult.orderResults[0]).toMatchObject({
+      status: 'accepted',
+      resultCode: 'ARMY_MOVED',
+      data: { movementCost: 1 },
+    });
+  });
+
+  it('uses two movement points for land cells in winter and permits an enemy encounter on the destination cell', () => {
+    const base = createState('l'.repeat(25));
+    const army = {
+      id: 'army-invader',
+      name: 'Атакующий',
+      generalId: null,
+      unitIds: ['unit-invader'],
+      barracksCellId: 'barracks-invader',
+      x: 0,
+      y: 2,
+      size: 'light',
+      romanNumeral: 'I',
+      movementRange: 3,
+      formedAtTurn: 1,
+    } as ArmyState;
+    const enemy = {
+      ...base.countries[0]!,
+      id: '20000000-0000-4000-8000-000000000099',
+      ownerUserId: '30000000-0000-4000-8000-000000000099',
+      name: 'Enemy country',
+      cells: [{ id: 'enemy-cell', x: 1, y: 2, population: 0, buildingType: null }],
+      armies: [{ ...army, id: 'army-defender', x: 1, y: 2, unitIds: ['unit-defender'] }],
+      units: [],
+      generals: [],
+    };
+    const state = {
+      ...base,
+      turnNumber: 19,
+      countries: [{ ...base.countries[0]!, units: [], generals: [], armies: [army] }, enemy],
+    } as BaselineWorldState;
+    const result = resolve(
+      state,
+      [
+        createOrder(
+          '40000000-0000-4000-8000-000000000812',
+          'army_movement',
+          {
+            x: 1,
+            y: 2,
+            armyId: army.id,
+            path: [{ x: 1, y: 2 }],
+          },
+          19,
+        ),
+      ],
+      createRandom([], 19).source,
+    );
+    expect(result.orderResults[0]).toMatchObject({
+      status: 'accepted',
+      resultCode: 'ARMY_MOVED',
+      data: { movementCost: 2 },
+    });
+    expect(result.nextState.countries[0]?.armies?.[0]).toMatchObject({ x: 1, y: 2 });
+    expect(result.nextState.countries[1]?.armies?.[0]).toMatchObject({ x: 1, y: 2 });
+  });
+
+  it('rejects a water crossing when its double cost exceeds the army movement range', () => {
+    const terrain = 'l'.repeat(25).split('');
+    terrain[2 * 5 + 1] = 'w';
+    const base = createState(terrain.join(''));
+    const army = {
+      id: 'army-water',
+      name: 'Водный маршрут',
+      generalId: 'general-water',
+      unitIds: ['unit-water'],
+      barracksCellId: 'barracks-water',
+      x: 0,
+      y: 2,
+      size: 'light',
+      romanNumeral: 'I',
+      movementRange: 1,
+      formedAtTurn: 1,
+    } as never;
+    const state: BaselineWorldState = {
+      ...base,
+      countries: base.countries.map((country) => ({
+        ...country,
+        units: [],
+        generals: [],
+        armies: [army],
+      })),
+    };
+    const result = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000803', 'army_movement', {
+          x: 1,
+          y: 2,
+          armyId: 'army-water',
+          path: [{ x: 1, y: 2 }],
+        }),
+      ],
+      createRandom().source,
+    );
+
+    expect(result.orderResults[0]).toMatchObject({
+      status: 'rejected',
+      resultCode: 'ARMY_MOVEMENT_RANGE_EXCEEDED',
+    });
+    expect(result.nextState.countries[0]?.armies?.[0]).toMatchObject({ x: 0, y: 2 });
+  });
+
+  it('still blocks foreign territory when there is no opposing army to encounter', () => {
+    const base = createState('l'.repeat(25));
+    const army = {
+      id: 'army-frontier',
+      name: 'Пограничный отряд',
+      generalId: null,
+      unitIds: ['unit-frontier'],
+      barracksCellId: 'barracks-frontier',
+      x: 0,
+      y: 2,
+      size: 'light',
+      romanNumeral: 'I',
+      movementRange: 7,
+      formedAtTurn: 1,
+    } as never;
+    const enemy = {
+      ...base.countries[0]!,
+      id: '20000000-0000-4000-8000-000000000099',
+      ownerUserId: '30000000-0000-4000-8000-000000000099',
+      name: 'Enemy country',
+      cells: [{ id: 'enemy-cell', x: 1, y: 2, population: 0, buildingType: null }],
+      armies: [],
+      units: [],
+      generals: [],
+    };
+    const state: BaselineWorldState = {
+      ...base,
+      countries: [{ ...base.countries[0]!, units: [], generals: [], armies: [army] }, enemy],
+    };
+    const result = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000804', 'army_movement', {
+          x: 1,
+          y: 2,
+          armyId: 'army-frontier',
+          path: [{ x: 1, y: 2 }],
+        }),
+      ],
+      createRandom().source,
+    );
+    expect(result.orderResults[0]).toMatchObject({
+      status: 'rejected',
+      resultCode: 'ARMY_ROUTE_BLOCKED_BY_FOREIGN_TERRITORY',
+    });
+  });
+
+  it('requires orthogonally adjacent unique route cells and a single move per army per turn', () => {
+    const base = createState('l'.repeat(25));
+    const army = {
+      id: 'army-route',
+      name: 'Проверка маршрута',
+      generalId: 'general-route',
+      unitIds: ['unit-route'],
+      barracksCellId: 'barracks-route',
+      x: 0,
+      y: 2,
+      size: 'light',
+      romanNumeral: 'I',
+      movementRange: 7,
+      formedAtTurn: 1,
+    } as never;
+    const state: BaselineWorldState = {
+      ...base,
+      countries: base.countries.map((country) => ({
+        ...country,
+        units: [],
+        generals: [],
+        armies: [army],
+      })),
+    };
+    const invalid = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000805', 'army_movement', {
+          x: 2,
+          y: 2,
+          armyId: 'army-route',
+          path: [
+            { x: 1, y: 2 },
+            { x: 2, y: 1 },
+            { x: 2, y: 2 },
+          ],
+        }),
+      ],
+      createRandom().source,
+    );
+    expect(invalid.orderResults[0]?.resultCode).toBe('INVALID_ARMY_ROUTE');
+
+    const loop = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000808', 'army_movement', {
+          x: 0,
+          y: 2,
+          armyId: 'army-route',
+          path: [
+            { x: 1, y: 2 },
+            { x: 0, y: 2 },
+          ],
+        }),
+      ],
+      createRandom().source,
+    );
+    expect(loop.orderResults[0]?.resultCode).toBe('INVALID_ARMY_ROUTE');
+
+    const validThenRepeat = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000806', 'army_movement', {
+          x: 1,
+          y: 2,
+          armyId: 'army-route',
+          path: [{ x: 1, y: 2 }],
+        }),
+        createOrder('40000000-0000-4000-8000-000000000807', 'army_movement', {
+          x: 2,
+          y: 2,
+          armyId: 'army-route',
+          path: [{ x: 2, y: 2 }],
+        }),
+      ],
+      createRandom().source,
+    );
+    expect(validThenRepeat.orderResults.map((item) => item.resultCode)).toEqual([
+      'ARMY_MOVED',
+      'ARMY_ALREADY_MOVED',
+    ]);
+  });
+
   it('recruits a science-qualified unit at a barracks and persists its garrison', () => {
     const state = createEconomyState([
       economyCell('gold', 0, 0, 0, 'gold_mine'),
@@ -431,6 +884,50 @@ describe('baseline turn resolver', () => {
 
     expect(result.orderResults[0]?.resultCode).toBe('ARMY_BUDGET_EXCEEDED');
     expect(result.nextState.countries[0]?.generals).toHaveLength(0);
+  });
+
+  it('allows an army without a general and marks it as AI-commanded', () => {
+    const state = createEconomyState([
+      economyCell('gold', 0, 0, 0, 'gold_mine'),
+      economyCell('barracks', 1, 1, 0, 'barracks'),
+      economyCell('science', 2, 1, 0, 'science'),
+      economyCell('residents', 3, 3, 20),
+    ]);
+    const recruited = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000420', 'unit_recruitment', {
+          x: 1,
+          y: 1,
+          unitType: 'swordsman',
+        }),
+      ],
+      createRandom().source,
+    );
+    const unitId = recruited.nextState.countries[0]?.units?.[0]?.id;
+    const formed = resolve(
+      { ...recruited.nextState, turnNumber: 2 },
+      [
+        createOrder(
+          '40000000-0000-4000-8000-000000000421',
+          'army_formation',
+          { x: 1, y: 1, unitIds: [unitId], name: 'Народное ополчение' },
+          2,
+        ),
+      ],
+      createRandom([], 2).source,
+    );
+
+    expect(formed.orderResults[0]).toMatchObject({
+      status: 'accepted',
+      resultCode: 'ARMY_FORMED',
+      data: { generalId: null, unitCount: 1 },
+    });
+    expect(formed.nextState.countries[0]?.armies?.[0]).toMatchObject({
+      generalId: null,
+      unitIds: [unitId],
+    });
+    expect(formed.orderResults[0]?.message).toContain('управлять ИИ');
   });
 
   it('forms a light army with one reserved general and the selected barracks units', () => {

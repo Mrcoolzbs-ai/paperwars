@@ -88,6 +88,7 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
       userId: string,
       campaignId: string,
       buildings: ReadonlyArray<{ x: number; y: number }> = RELIGION_BUILDINGS,
+      requiredOffset: { x: number; y: number } = { x: 0, y: 0 },
     ): Promise<{ x: number; y: number }> {
       const map = await countrySetup.getCampaignMap(userId, campaignId);
       const occupied = new Set(
@@ -108,6 +109,15 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
               map.terrain[(y - 2 + building.y) * map.width + x - 2 + building.x] === 'l',
           );
           if (!free || land < 8 || land === 25 || !buildingsOnLand) continue;
+          const shiftedX = x + requiredOffset.x;
+          const shiftedY = y + requiredOffset.y;
+          if (
+            shiftedX < 2 ||
+            shiftedY < 2 ||
+            shiftedX + 2 >= map.width ||
+            shiftedY + 2 >= map.height
+          )
+            continue;
           if (
             map.reservations.some(
               (item) => Math.abs(item.centerX - x) <= 4 && Math.abs(item.centerY - y) <= 4,
@@ -699,7 +709,13 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         [campaign.id, secondUser.user.id],
       );
 
-      const collisionSpawn = await findAvailableSpawn(countrySetup, firstUser.user.id, campaign.id);
+      const collisionSpawn = await findAvailableSpawn(
+        countrySetup,
+        firstUser.user.id,
+        campaign.id,
+        RELIGION_BUILDINGS,
+        { x: 2, y: 0 },
+      );
       const firstSystem = await createApprovedSocialSystem(
         countrySetup,
         firstUser.user.id,
