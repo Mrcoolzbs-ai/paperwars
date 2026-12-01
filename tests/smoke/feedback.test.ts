@@ -122,7 +122,9 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
         ),
       );
       if (alice === undefined || bob === undefined || admin === undefined) throw new Error('users');
-      await pool.query('INSERT INTO user_admins (user_id) VALUES ($1)', [admin.user.id]);
+      await pool.query("INSERT INTO user_admins (user_id, role) VALUES ($1, 'admin')", [
+        admin.user.id,
+      ]);
       return { pool, app, alice, bob, admin };
     }
 

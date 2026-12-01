@@ -15,6 +15,7 @@ import {
   UnauthenticatedError,
   type AuthService,
   type CampaignService,
+  CampaignManagementError,
   type ChatService,
   type FeedbackService,
   SocialServiceError,
@@ -136,6 +137,17 @@ function clearRefreshCookie(reply: FastifyReply, secure: boolean): void {
   );
 }
 function sendAuthError(error: unknown, reply: FastifyReply): unknown {
+  if (error instanceof CampaignManagementError) {
+    const status =
+      error.code === 'CAMPAIGN_NOT_FOUND' || error.code === 'CAMPAIGN_MEMBER_NOT_FOUND'
+        ? 404
+        : error.code === 'CAMPAIGN_ROLE_FORBIDDEN'
+          ? 403
+          : error.code === 'INVALID_CAMPAIGN_ROLE'
+            ? 400
+            : 409;
+    return reply.code(status).send({ error: error.code, message: error.message });
+  }
   if (error instanceof SocialServiceError) {
     const status =
       error.code === 'PLAYER_NOT_FOUND' ||
@@ -183,9 +195,11 @@ function sendAuthError(error: unknown, reply: FastifyReply): unknown {
         ? 503
         : error.code === 'ADMIN_CODE_RATE_LIMITED'
           ? 429
-          : error.code === 'ADMIN_NOT_FOUND'
+          : error.code === 'ADMIN_NOT_FOUND' || error.code === 'ADMIN_OWNER_REQUIRED'
             ? 403
-            : 400;
+            : error.code === 'ADMIN_ROLE_PROTECTED'
+              ? 409
+              : 400;
     return reply.code(status).send({ error: error.code, message: error.message });
   }
   const messages: Record<string, string> = {
@@ -424,7 +438,7 @@ function registerAuthRoutes(
         const user = await authService.authenticateAccessToken(getBearerToken(request));
         const body = asRecord(request.body);
         await adminService.grantWithCode(user.id, body['code']);
-        return reply.send({ isAdmin: true });
+        return reply.send({ isAdmin: true, role: 'owner' });
       } catch (error) {
         return sendAuthError(error, reply);
       }
@@ -564,6 +578,76 @@ function registerCampaignRoutes(
       return sendAuthError(error, reply);
     }
   });
+
+  app.patch<{ Params: { campaignId: string; memberId: string } }>(
+    '/campaigns/:campaignId/members/:memberId/role',
+    async (request, reply) => {
+      try {
+        const user = await authService.authenticateAccessToken(getBearerToken(request));
+        const body = asRecord(request.body);
+        await campaignService.setMemberRole(
+          user.id,
+          request.params.campaignId,
+          request.params.memberId,
+          body['role'],
+        );
+        return reply.code(204).send();
+      } catch (error) {
+        return sendAuthError(error, reply);
+      }
+    },
+  );
+
+  app.delete<{ Params: { campaignId: string; memberId: string } }>(
+    '/campaigns/:campaignId/members/:memberId',
+    async (request, reply) => {
+      try {
+        const user = await authService.authenticateAccessToken(getBearerToken(request));
+        await campaignService.removeMember(
+          user.id,
+          request.params.campaignId,
+          request.params.memberId,
+        );
+        return reply.code(204).send();
+      } catch (error) {
+        return sendAuthError(error, reply);
+      }
+    },
+  );
+
+  app.post<{ Params: { campaignId: string } }>(
+    '/campaigns/:campaignId/ownership/transfer',
+    async (request, reply) => {
+      try {
+        const user = await authService.authenticateAccessToken(getBearerToken(request));
+        const body = asRecord(request.body);
+        if (typeof body['newOwnerUserId'] !== 'string') {
+          throw new AuthValidationError('Не указан новый владелец кампании.');
+        }
+        await campaignService.transferOwnership(
+          user.id,
+          request.params.campaignId,
+          body['newOwnerUserId'],
+        );
+        return reply.code(204).send();
+      } catch (error) {
+        return sendAuthError(error, reply);
+      }
+    },
+  );
+
+  app.get<{ Params: { campaignId: string } }>(
+    '/campaigns/:campaignId/audit',
+    async (request, reply) => {
+      try {
+        const user = await authService.authenticateAccessToken(getBearerToken(request));
+        const entries = await campaignService.listAuditLog(user.id, request.params.campaignId);
+        return reply.send({ entries });
+      } catch (error) {
+        return sendAuthError(error, reply);
+      }
+    },
+  );
 
   app.get('/campaigns/:campaignId/turn', async (request, reply) => {
     try {
@@ -920,6 +1004,27 @@ function registerAdminRoutes(
       const user = await authService.authenticateAccessToken(getBearerToken(request));
       const users = await adminService.listUsers(user.id);
       return reply.send({ users });
+    } catch (error) {
+      return sendAuthError(error, reply);
+    }
+  });
+
+  app.get<{ Params: { userId: string } }>('/admin/users/:userId/role', async (request, reply) => {
+    try {
+      const user = await authService.authenticateAccessToken(getBearerToken(request));
+      const role = await adminService.getUserRole(user.id, request.params.userId);
+      return reply.send({ role });
+    } catch (error) {
+      return sendAuthError(error, reply);
+    }
+  });
+
+  app.patch<{ Params: { userId: string } }>('/admin/users/:userId/role', async (request, reply) => {
+    try {
+      const user = await authService.authenticateAccessToken(getBearerToken(request));
+      const body = asRecord(request.body);
+      const role = await adminService.setUserRole(user.id, request.params.userId, body['role']);
+      return reply.send({ role });
     } catch (error) {
       return sendAuthError(error, reply);
     }

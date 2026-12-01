@@ -1072,11 +1072,11 @@
     $('#profile-new-password').value = '';
     $('#profile-confirm-password').value = '';
     state.adminModeEnabled = profile.adminModeEnabled === true;
-    $('#admin-code-panel').classList.toggle('hidden', profile.isAdmin === true);
+    $('#admin-code-panel').classList.toggle('hidden', profile.systemRole === 'owner');
     $('#admin-tools-panel').classList.toggle('hidden', profile.isAdmin !== true);
     $('#admin-mode-toggle').textContent = state.adminModeEnabled
-      ? 'Выключить инструменты администратора'
-      : 'Включить инструменты администратора';
+      ? 'Выключить инструменты управления'
+      : 'Включить инструменты управления';
     $('#admin-tools-content').classList.toggle('hidden', !state.adminModeEnabled);
     $('#admin-workspace-tab')?.classList.toggle('hidden', !isAdminMode());
     if (!isAdminMode() && $('#tab-admin') && !$('#tab-admin').classList.contains('hidden')) {
@@ -1447,8 +1447,8 @@
       });
       input.value = '';
       await loadProfile();
-      setMessage('#admin-code-message', 'Права администратора получены. Инструменты включены.', true);
-      showToast('Права администратора активированы.');
+      setMessage('#admin-code-message', 'Права владельца сервера получены. Инструменты включены.', true);
+      showToast('Роль владельца сервера активирована.');
     } catch (error) {
       setMessage('#admin-code-message', userErrorMessage(error));
     } finally {
@@ -1658,10 +1658,26 @@
     try {
       const data = await request('/players/' + encodeURIComponent(playerId));
       state.selectedPlayerProfile = data.profile;
+      if (
+        state.profile?.isOwner === true &&
+        state.adminModeEnabled === true &&
+        profileIdIsManageable(playerId)
+      ) {
+        try {
+          const roleData = await request('/admin/users/' + encodeURIComponent(playerId) + '/role');
+          state.selectedPlayerProfile.platformRole = roleData.role;
+        } catch {
+          state.selectedPlayerProfile.platformRole = null;
+        }
+      }
       renderSelectedPlayerProfile();
     } catch (error) {
       host.innerHTML = '<p class="form-message">' + escapeHtml(userErrorMessage(error)) + '</p>';
     }
+  }
+
+  function profileIdIsManageable(playerId) {
+    return typeof playerId === 'string' && playerId !== state.user?.id;
   }
 
   function renderSelectedPlayerProfile() {
@@ -1690,11 +1706,27 @@
     const vkLink = profile.vkProfileUrl
       ? '<a class="button button-outline" href="' + escapeHtml(profile.vkProfileUrl) + '" target="_blank" rel="noopener noreferrer">Открыть профиль ВК ↗</a>'
       : '<span class="player-status-pill">Профиль ВК не привязан</span>';
+    let platformRoleControl = '';
+    if (
+      state.profile?.isOwner === true &&
+      state.adminModeEnabled === true &&
+      profileIdIsManageable(profile.id) &&
+      ['owner', 'admin', 'player'].includes(profile.platformRole)
+    ) {
+      platformRoleControl = profile.platformRole === 'owner'
+        ? '<section class="player-platform-role"><strong>Роль на сервере: Владелец</strong><small>Права владельца выдаются только через ADMIN_CODE и не меняются из профиля.</small></section>'
+        : '<section class="player-platform-role"><label for="selected-player-platform-role">Роль на сервере</label>' +
+          '<select id="selected-player-platform-role" class="player-platform-role-select">' +
+          '<option value="player"' + (profile.platformRole === 'player' ? ' selected' : '') + '>Игрок</option>' +
+          '<option value="admin"' + (profile.platformRole === 'admin' ? ' selected' : '') + '>Администратор</option>' +
+          '</select><button type="button" class="button button-outline" data-player-action="change-platform-role">Сохранить роль</button></section>';
+    }
     host.innerHTML =
       '<div class="player-public-profile"><div class="player-public-avatar">' + playerAvatarMarkup(profile) + '</div>' +
       '<h3>' + escapeHtml(profile.displayName) + '</h3>' +
       '<p class="muted">В друзьях: ' + (Number(profile.friendsCount) || 0) + '</p>' +
       '<div class="player-profile-actions">' + friendshipAction + vkLink + inviteAction + '</div>' +
+      platformRoleControl +
       '<small class="player-profile-date">В Paper Wars с ' + new Date(profile.createdAt).toLocaleDateString('ru-RU') + '</small></div>';
   }
 
@@ -1722,13 +1754,39 @@
       host.replaceChildren();
       return;
     }
+    const currentRole = state.campaignPlayers.find((player) => player.isSelf)?.role || 'member';
+    const roleLabels = { owner: 'Владелец', admin: 'Администратор', member: 'Участник' };
     host.classList.remove('hidden');
-    host.innerHTML = '<span class="campaign-roster-label">ИГРОКИ МИРА</span>' +
-      state.campaignPlayers.map((player) =>
-        '<button class="campaign-roster-player" type="button" data-player-id="' + escapeHtml(player.id) + '">' +
-        playerAvatarMarkup(player) + '<span>' + escapeHtml(player.displayName) +
-        (player.isFriend ? '<small>Друг</small>' : '') + '</span></button>'
-      ).join('');
+    const auditControl = currentRole === 'owner' || currentRole === 'admin'
+      ? '<button class="campaign-roster-action campaign-audit-button" type="button" data-campaign-audit>Журнал действий</button>'
+      : '';
+    host.innerHTML = '<span class="campaign-roster-label">ИГРОКИ МИРА</span>' + auditControl +
+      state.campaignPlayers.map((player) => {
+        const actions = [];
+        if (currentRole === 'owner' && !player.isSelf && player.role !== 'owner') {
+          actions.push(
+            '<button class="campaign-roster-action" type="button" data-member-action="role" data-member-id="' +
+            escapeHtml(player.id) + '" data-role="' + (player.role === 'admin' ? 'member' : 'admin') + '">' +
+            (player.role === 'admin' ? 'Снять админа' : 'В админы') + '</button>',
+            '<button class="campaign-roster-action" type="button" data-member-action="transfer" data-member-id="' +
+            escapeHtml(player.id) + '">Передать владение</button>',
+            '<button class="campaign-roster-action danger" type="button" data-member-action="remove" data-member-id="' +
+            escapeHtml(player.id) + '">Исключить</button>',
+          );
+        } else if (currentRole === 'admin' && !player.isSelf && player.role === 'member') {
+          actions.push(
+            '<button class="campaign-roster-action danger" type="button" data-member-action="remove" data-member-id="' +
+            escapeHtml(player.id) + '">Исключить</button>',
+          );
+        }
+        return '<div class="campaign-roster-entry">' +
+          '<button class="campaign-roster-player" type="button" data-player-id="' + escapeHtml(player.id) + '">' +
+          playerAvatarMarkup(player) + '<span>' + escapeHtml(player.displayName) +
+          '<small class="campaign-role-badge">' + escapeHtml(roleLabels[player.role] || roleLabels.member) + '</small>' +
+          (player.isFriend ? '<small>Друг</small>' : '') + '</span></button>' +
+          (actions.length ? '<div class="campaign-roster-actions">' + actions.join('') + '</div>' : '') +
+          '</div>';
+      }).join('');
   }
 
   async function openPlayersModal(inviteCampaignId = null) {
@@ -2174,7 +2232,23 @@
           if (playerAction.dataset.playerAction === 'add-friend') await sendFriendRequest();
           if (playerAction.dataset.playerAction === 'remove-friend') await removeFriend();
           if (playerAction.dataset.playerAction === 'invite-campaign') await sendCampaignInvitation();
+          if (playerAction.dataset.playerAction === 'change-platform-role') {
+            const profile = state.selectedPlayerProfile;
+            const role = $('#selected-player-platform-role')?.value;
+            if (!profile || !['admin', 'player'].includes(role)) return;
+            if (profile.platformRole === 'admin' && role === 'player' &&
+                !window.confirm('Снять с игрока права администратора сервера?')) return;
+            playerAction.disabled = true;
+            const response = await request('/admin/users/' + encodeURIComponent(profile.id) + '/role', {
+              method: 'PATCH',
+              body: JSON.stringify({ role }),
+            });
+            profile.platformRole = response.role;
+            renderSelectedPlayerProfile();
+            showToast(role === 'admin' ? 'Игрок назначен администратором сервера.' : 'Права администратора сняты.');
+          }
         } catch (error) {
+          playerAction.disabled = false;
           setMessage('#players-modal-message', userErrorMessage(error));
         }
         return;
@@ -5512,6 +5586,81 @@
 
     $('#leave-campaign').addEventListener('click', () => {
       if (state.campaign) leaveCampaign(state.campaign.id);
+    });
+
+    $('#campaign-roster').addEventListener('click', async (event) => {
+      const auditButton = event.target.closest('[data-campaign-audit]');
+      if (auditButton && state.campaign) {
+        auditButton.disabled = true;
+        try {
+          const data = await request('/campaigns/' + encodeURIComponent(state.campaign.id) + '/audit');
+          const actionLabels = {
+            'campaign.created': 'Кампания создана',
+            'member.joined': 'Игрок вступил в кампанию',
+            'member.left': 'Игрок покинул кампанию',
+            'member.removed': 'Игрок исключён',
+            'member.role_changed': 'Изменена роль участника',
+            'ownership.transferred': 'Передано владение кампанией',
+            'invitation.created': 'Отправлено приглашение',
+            'invitation.cancelled': 'Приглашение отозвано',
+            'invitation.accepted': 'Приглашение принято',
+            'invitation.declined': 'Приглашение отклонено',
+          };
+          const entries = Array.isArray(data?.entries) ? data.entries.slice(0, 20) : [];
+          const report = entries.map((entry) => {
+            const actor = entry.actorDisplayName || 'Системное действие';
+            const target = entry.targetDisplayName ? ' → ' + entry.targetDisplayName : '';
+            const when = new Date(entry.createdAt).toLocaleString('ru-RU');
+            const details = entry.action === 'member.role_changed' && entry.details
+              ? ' (' + entry.details.from + ' → ' + entry.details.to + ')'
+              : '';
+            return when + ' — ' + actor + target + ': ' + (actionLabels[entry.action] || entry.action) + details;
+          });
+          window.alert('Журнал действий кампании — последние события\n\n' + (report.join('\n\n') || 'Записей пока нет.'));
+        } catch (error) {
+          showToast(userErrorMessage(error) || 'Не удалось загрузить журнал действий.', true);
+        } finally {
+          auditButton.disabled = false;
+        }
+        return;
+      }
+      const actionButton = event.target.closest('[data-member-action]');
+      if (actionButton) {
+        const campaignId = state.campaign?.id;
+        const memberId = actionButton.dataset.memberId;
+        const action = actionButton.dataset.memberAction;
+        const player = state.campaignPlayers.find((item) => item.id === memberId);
+        if (!campaignId || !memberId || !player) return;
+        if (action === 'remove' && !window.confirm('Исключить игрока ' + player.displayName + ' из кампании? Его неподтверждённые приказы будут отменены.')) return;
+        if (action === 'transfer' && !window.confirm('Передать владение кампанией игроку ' + player.displayName + '? Ты станешь администратором.')) return;
+        actionButton.disabled = true;
+        try {
+          const base = '/campaigns/' + encodeURIComponent(campaignId) + '/members/' + encodeURIComponent(memberId);
+          if (action === 'role') {
+            await request(base + '/role', {
+              method: 'PATCH',
+              body: JSON.stringify({ role: actionButton.dataset.role }),
+            });
+            showToast('Роль участника обновлена.');
+          } else if (action === 'remove') {
+            await request(base, { method: 'DELETE' });
+            showToast('Участник исключён из кампании.');
+          } else if (action === 'transfer') {
+            await request('/campaigns/' + encodeURIComponent(campaignId) + '/ownership/transfer', {
+              method: 'POST',
+              body: JSON.stringify({ newOwnerUserId: memberId }),
+            });
+            showToast('Владение кампанией передано.');
+          }
+          await loadCampaignPlayers(campaignId);
+        } catch (error) {
+          showToast(userErrorMessage(error) || 'Не удалось изменить состав кампании.', true);
+          actionButton.disabled = false;
+        }
+        return;
+      }
+      const playerButton = event.target.closest('[data-player-id]');
+      if (playerButton) await openPlayerProfile(playerButton.dataset.playerId);
     });
 
     $('#join-campaign-form').addEventListener('submit', async (event) => {

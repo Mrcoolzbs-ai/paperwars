@@ -137,6 +137,15 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
            VALUES ($1, $2, 1, 7, 'pending')`,
           [`turn:${campaignId}:1`, campaignId],
         );
+        // Vitest runs PostgreSQL test files in parallel against one database.
+        // Keep this fixture's job older than concurrent fixtures so processNext
+        // deterministically claims the job whose key provider belongs to this test.
+        await pool.query(
+          `UPDATE turn_jobs
+           SET created_at = clock_timestamp() - INTERVAL '100 years'
+           WHERE campaign_id = $1 AND turn_number = 1`,
+          [campaignId],
+        );
 
         let orderId: string | null = null;
         if (withOrder) {
@@ -727,8 +736,19 @@ describe.skipIf(databaseUrl === undefined || databaseUrl.trim().length === 0)(
     });
 
     it('returns idle when no TurnJob is pending', async () => {
+      const pool = getPool();
+      // Earlier integration fixtures may leave expired campaigns or queued jobs
+      // in the shared PostgreSQL database. Make the queue genuinely empty first.
+      await pool.query(
+        `UPDATE campaigns
+         SET orders_locked = TRUE, deadline_at = NULL
+         WHERE status = 'active' AND orders_locked = FALSE
+           AND deadline_at IS NOT NULL AND deadline_at <= clock_timestamp()`,
+      );
+      await pool.query(`DELETE FROM turn_jobs WHERE status IN ('pending', 'processing')`);
+
       const worker = createTurnWorker({
-        pool: getPool(),
+        pool,
         workerId: 'worker-test-idle',
         keyProvider,
         ruleset,
