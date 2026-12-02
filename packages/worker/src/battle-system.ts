@@ -697,8 +697,8 @@ export function advanceRetreatingArmies(input: {
         if (current.cost !== distances.get(currentKey)) continue;
         if (currentKey === targetKey) break;
         for (const [dx, dy] of directions) {
-          const x = current.x + dx;
-          const y = current.y + dy;
+          const x = current.x + dx!;
+          const y = current.y + dy!;
           if (x < 0 || y < 0 || x >= width || y >= height) continue;
           const key = x + ',' + y;
           const owner = owners.get(key);
@@ -904,8 +904,10 @@ export function resolveBattlePhase(input: {
     }
 
     const round = battle.round + 1;
-    const commandByArmy = (armyId: string) => commandFor(commands, battle.id,
-      sides.find((item) => item.army.id === armyId)?.country.id ?? '', armyId);
+    const commandByArmy = (armyId: string) => {
+      const participant = sides.find((item) => item.army?.id === armyId);
+      return commandFor(commands, battle.id, participant?.country?.id ?? '', armyId);
+    };
     const firstGeneral = getGeneral(first.country, first.army);
     const secondGeneral = getGeneral(second.country, second.army);
     const firstPassive = passiveId(firstGeneral);
