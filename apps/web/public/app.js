@@ -3846,9 +3846,11 @@
       if (lastActions.length) {
         const attacks = lastActions.filter((action) => action?.type === 'attack');
         const hits = attacks.filter((action) => action?.hit === true).length;
+        const damage = attacks.reduce((sum, action) => sum + Math.max(0, Number(action?.damage || 0)), 0);
         const retreats = lastActions.filter((action) => action?.type === 'retreat').length;
         content += '<small>Последний раунд: атак — ' + String(attacks.length) +
           ', попаданий — ' + String(hits) +
+          ', суммарный урон — ' + String(damage) +
           (retreats ? ', отступление — ' + String(retreats) : '') +
           '</small>';
       }
