@@ -648,7 +648,8 @@ function resolveSideAttack(
         );
         const attackRoll = d6 + (active === 'precision_orders' ? 1 : 0);
         const hit = attackRoll > evasion;
-        const attackPower = unitStats.attack + passiveAttackBonus(passive) + (active === 'war_cry' ? 2 : 0);
+        const attackPower =
+          unitStats.attack + passiveAttackBonus(passive) + (active === 'war_cry' ? 2 : 0);
         const armor = Math.max(
           0,
           targetStats.armor +
