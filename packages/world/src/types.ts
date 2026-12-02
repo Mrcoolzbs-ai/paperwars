@@ -220,12 +220,16 @@ export interface CampaignMapGeneralView {
   readonly barracksY: number;
   readonly recruitedAtTurn: number;
   readonly armyId?: string | null;
+  readonly passiveAbilityId?: string;
+  readonly activeAbilityId?: string;
+  readonly capturedFromCountryId?: string;
+  readonly capturedAtTurn?: number;
 }
 
 export interface CampaignMapArmyView {
   readonly id: string;
   readonly name: string;
-  readonly generalId: string;
+  readonly generalId: string | null;
   readonly unitIds: readonly string[];
   readonly barracksCellId: string;
   readonly x: number;
@@ -234,6 +238,35 @@ export interface CampaignMapArmyView {
   readonly romanNumeral: 'I' | 'II' | 'III' | 'IV';
   readonly movementRange: 7 | 5 | 3 | 1;
   readonly formedAtTurn: number;
+  readonly fledUntilTurn?: number;
+  readonly retreatTargetX?: number;
+  readonly retreatTargetY?: number;
+}
+
+export interface CampaignMapBattleSideView {
+  readonly countryId: string;
+  readonly armyId: string;
+  readonly initialMorale: number;
+  readonly currentMorale: number;
+  readonly passedThresholds: readonly number[];
+  readonly fledAtThreshold: number | null;
+  readonly activeAbilityUsed: boolean;
+}
+
+export interface CampaignMapBattleView {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly startedAtTurn: number;
+  readonly lastRoundTurn: number | null;
+  readonly round: number;
+  readonly status: 'active' | 'completed';
+  readonly defenderArmyId: string;
+  readonly sides: readonly [CampaignMapBattleSideView, CampaignMapBattleSideView];
+  readonly winnerCountryId?: string | null;
+  readonly completedAtTurn?: number | null;
+  readonly completionReason?: string;
+  readonly lastReport?: Readonly<Record<string, unknown>>;
 }
 
 export interface CampaignMapCountry {
@@ -259,7 +292,7 @@ export interface CampaignMapCountry {
     readonly y: number;
     readonly population: number;
     readonly buildingType: StartBuildingType | null;
-    readonly structureType?: 'greenhouse' | 'dam' | null;
+    readonly structureType?: 'greenhouse' | 'dam' | 'bridge' | null;
     readonly flooded?: boolean;
   }>;
 }
@@ -291,6 +324,7 @@ export interface CampaignMapView {
   /** Row-major l/w/r terrain encoding produced by the shared seeded generator. */
   readonly terrain: string;
   readonly countries: readonly CampaignMapCountry[];
+  readonly battles: readonly CampaignMapBattleView[];
   readonly reservations: readonly CampaignSpawnReservation[];
 }
 

@@ -824,6 +824,18 @@ describe('baseline turn resolver', () => {
         min: 0,
         max: 6,
       },
+      {
+        domain: 'general',
+        drawId: `${countryId}:general-abilities:1:40000000-0000-4000-8000-000000000408:passive-ability`,
+        min: 0,
+        max: 5,
+      },
+      {
+        domain: 'general',
+        drawId: `${countryId}:general-abilities:1:40000000-0000-4000-8000-000000000408:active-ability`,
+        min: 0,
+        max: 5,
+      },
     ]);
     expect(result.nextState.countries[0]?.generals).toMatchObject([
       {
@@ -834,6 +846,8 @@ describe('baseline turn resolver', () => {
         barracksX: 1,
         barracksY: 1,
         recruitedAtTurn: 1,
+        passiveAbilityId: 'field_medic',
+        activeAbilityId: 'precision_orders',
       },
     ]);
     expect(result.economicReport).toMatchObject({

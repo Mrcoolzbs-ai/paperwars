@@ -30,6 +30,7 @@ import type {
   CampaignMapUnitView,
   CampaignMapGeneralView,
   CampaignMapArmyView,
+  CampaignMapBattleView,
   StartBuildingPlacement,
   StartBuildingType,
   AdditionalBuildingType,
@@ -975,9 +976,12 @@ export function createCountrySetupService(options: {
       );
       const snapshotState = snapshotResult.rows[0]?.state;
       const snapshotPopulations = indexSnapshotPopulations(snapshotState);
+      const battles = Array.isArray(snapshotState?.['battles'])
+        ? (snapshotState['battles'] as CampaignMapBattleView[])
+        : [];
       const cellOverlayByCoordinate = new Map<
         string,
-        { structureType?: 'greenhouse' | 'dam' | null; flooded?: boolean }
+        { structureType?: 'greenhouse' | 'dam' | 'bridge' | null; flooded?: boolean }
       >();
       const snapshotCountries = snapshotState?.['countries'];
       const militaryByCountryId = new Map<
@@ -1034,8 +1038,15 @@ export function createCountrySetupService(options: {
             ) {
               continue;
             }
-            const overlay: { structureType?: 'greenhouse' | 'dam' | null; flooded?: boolean } = {};
-            if (cellValue.structureType === 'greenhouse' || cellValue.structureType === 'dam') {
+            const overlay: {
+              structureType?: 'greenhouse' | 'dam' | 'bridge' | null;
+              flooded?: boolean;
+            } = {};
+            if (
+              cellValue.structureType === 'greenhouse' ||
+              cellValue.structureType === 'dam' ||
+              cellValue.structureType === 'bridge'
+            ) {
               overlay.structureType = cellValue.structureType;
             }
             if (cellValue.flooded === true) overlay.flooded = true;
@@ -1101,7 +1112,7 @@ export function createCountrySetupService(options: {
             y: number;
             population: number;
             buildingType: StartBuildingType | null;
-            structureType?: 'greenhouse' | 'dam' | null;
+            structureType?: 'greenhouse' | 'dam' | 'bridge' | null;
             flooded?: boolean;
           }>;
           units: readonly CampaignMapUnitView[];
@@ -1163,6 +1174,7 @@ export function createCountrySetupService(options: {
         ...seasonInfo,
         terrain: generatedMap.terrain,
         countries: [...groups.values()],
+        battles,
         reservations: reservations.rows.map((row) => ({
           centerX: row.center_x,
           centerY: row.center_y,

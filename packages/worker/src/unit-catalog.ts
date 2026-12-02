@@ -56,6 +56,10 @@ export interface GeneralState {
   readonly barracksY: number;
   readonly recruitedAtTurn: number;
   readonly armyId?: string | null;
+  readonly passiveAbilityId?: string;
+  readonly activeAbilityId?: string;
+  readonly capturedFromCountryId?: string;
+  readonly capturedAtTurn?: number;
 }
 
 export type ArmySize = 'light' | 'medium' | 'heavy' | 'huge';
@@ -78,6 +82,11 @@ export interface ArmyState {
   readonly romanNumeral: 'I' | 'II' | 'III' | 'IV';
   readonly movementRange: 7 | 5 | 3 | 1;
   readonly formedAtTurn: number;
+  /** A routed army cannot be engaged until this turn has passed. */
+  readonly fledUntilTurn?: number;
+  /** Automatic retreat destination; the worker advances the army each turn. */
+  readonly retreatTargetX?: number;
+  readonly retreatTargetY?: number;
 }
 
 const GENERAL_UPKEEP_BY_STARS = [2, 3, 5, 8, 13, 21, 34] as const;

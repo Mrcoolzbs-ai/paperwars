@@ -2665,8 +2665,24 @@
     ['tower', 'Башня'],
   ];
 
+  const GENERAL_ABILITY_UI = {
+    field_tactician: { name: 'Полевой тактик', effect: '+1 к инициативе всем бойцам' },
+    armorer: { name: 'Мастер снабжения', effect: '+1 к броне всем бойцам' },
+    evasive_doctrine: { name: 'Манёвренная доктрина', effect: '+1 грань уклонения всем бойцам' },
+    aggressive_doctrine: { name: 'Агрессивная доктрина', effect: '+1 к атаке всем бойцам' },
+    iron_will: { name: 'Железная воля', effect: 'На одну грань меньше шанс бегства при проверках морали' },
+    field_medic: { name: 'Полевой лекарь', effect: 'После атаки лечит раненых бойцов на 1 HP' },
+    war_cry: { name: 'Боевой клич', effect: 'Один раз за бой +2 к атаке всем бойцам на раунд' },
+    flanking: { name: 'Обходной манёвр', effect: 'Один раз за бой −1 грань уклонения противника на раунд' },
+    coordinated_volley: { name: 'Согласованный залп', effect: 'Один раз за бой лучники стреляют дважды за раунд' },
+    rally: { name: 'Сплотить ряды', effect: 'Один раз за бой лечит наиболее раненого бойца на 2 HP' },
+    armor_breaker: { name: 'Сокрушительный натиск', effect: 'Один раз за бой игнорирует 1 броню противника' },
+    precision_orders: { name: 'Точный приказ', effect: 'Один раз за бой +1 к результату d6 всех атак на раунд' },
+  };
+
   function isFreeUpgradeOrder(order) {
-    return order?.type === 'structure_removal' ||
+    return order?.type === 'battle_command' ||
+      order?.type === 'structure_removal' ||
       (order?.type === 'construction' &&
         ['field_level_2', 'factory_level_2', 'textile_workshop_level_2'].includes(order.payload?.buildingType));
   }
@@ -3667,7 +3683,9 @@
               ? 'Приказ на формирование отряда добавлен в список.'
               : type === 'army_movement'
                 ? 'Приказ на перемещение отряда добавлен в список.'
-                : 'Приказ строительства добавлен в список.');
+                : type === 'battle_command'
+                  ? 'Тактический приказ добавлен в список.'
+                  : 'Приказ строительства добавлен в список.');
     } catch (error) {
       showToast(userErrorMessage(error) || 'Не удалось сохранить приказ.', true);
     }
@@ -3786,6 +3804,102 @@
     });
     let content = `<header><strong>КЛЕТКА ${cell.x}, ${cell.y}</strong><button type="button" data-map-action="close" aria-label="Закрыть">×</button></header>`;
     content += `<p class="map-context-location">${isLand ? 'Суша' : 'Вода или река'} · ${anyCountryOwnsCell ? (ownedCell ? 'Твоя территория' : 'Чужая территория') : 'Свободная территория'}</p>`;
+
+    const activeBattles = (state.mapView.battles || []).filter((battle) =>
+      battle.status === 'active' && battle.x === cell.x && battle.y === cell.y &&
+      battle.sides.some((side) => side.countryId === ownCountry?.id),
+    );
+    if (ownCountry) for (const activeBattle of activeBattles) {
+      const ownSide = activeBattle.sides.find((side) => side.countryId === ownCountry.id);
+      const enemySide = activeBattle.sides.find((side) => side.countryId !== ownCountry.id);
+      const ownArmy = ownSide
+        ? (ownCountry.armies || []).find((army) => army.id === ownSide.armyId)
+        : null;
+      const enemyCountry = enemySide
+        ? (state.mapView.countries || []).find((item) => item.id === enemySide.countryId)
+        : null;
+      const enemyArmy = enemySide
+        ? (enemyCountry?.armies || []).find((army) => army.id === enemySide.armyId)
+        : null;
+      const commander = ownArmy?.generalId
+        ? (ownCountry.generals || []).find((general) => general.id === ownArmy.generalId)
+        : null;
+      const queuedCommand = state.mapOrders.some((order) =>
+        order.type === 'battle_command' &&
+        order.status !== 'discarded' &&
+        order.payload?.battleId === activeBattle.id &&
+        order.payload?.armyId === ownArmy?.id,
+      );
+      content += '<div class="map-context-group"><span>АКТИВНОЕ СРАЖЕНИЕ · РАУНД ' +
+        String(activeBattle.round + 1) + '</span><small>' +
+        escapeHtml(enemyCountry?.name || 'Противник') + ' · ' +
+        escapeHtml(enemyArmy?.name || 'Вражеский отряд') +
+        ' · бойцов: ' + String(enemySide?.currentMorale ?? 0) +
+        ' · мораль: ' + String(enemySide?.currentMorale ?? 0) +
+        '/' + String(enemySide?.initialMorale ?? 0) +
+        '</small><small>Твой отряд: ' + escapeHtml(ownArmy?.name || 'не найден') +
+        ' · мораль: ' + String(ownSide?.currentMorale ?? 0) +
+        '/' + String(ownSide?.initialMorale ?? 0) + '</small>';
+      const lastActions = Array.isArray(activeBattle.lastReport?.actions)
+        ? activeBattle.lastReport.actions
+        : [];
+      if (lastActions.length) {
+        const attacks = lastActions.filter((action) => action?.type === 'attack');
+        const hits = attacks.filter((action) => action?.hit === true).length;
+        const damage = attacks.reduce((sum, action) => sum + Math.max(0, Number(action?.damage || 0)), 0);
+        const retreats = lastActions.filter((action) => action?.type === 'retreat').length;
+        content += '<small>Последний раунд: атак — ' + String(attacks.length) +
+          ', попаданий — ' + String(hits) +
+          ', суммарный урон — ' + String(damage) +
+          (retreats ? ', отступление — ' + String(retreats) : '') +
+          '</small>';
+      }
+      if (!ownArmy) {
+        content += '<small>Состав отряда не найден. Приказ недоступен.</small>';
+      } else if (!commander) {
+        content += '<small>Без генерала: тактикой автоматически управляет простой ИИ.</small>';
+      } else {
+        content += '<small>Командир: ' + escapeHtml(commander.name) +
+          ' · пассивная способность: ' +
+          escapeHtml(GENERAL_ABILITY_UI[commander.passiveAbilityId]?.name || commander.passiveAbilityId || 'нет') +
+          '</small>';
+        const armyTypes = [...new Set((ownCountry.units || [])
+          .filter((unit) => ownArmy.unitIds.includes(unit.id))
+          .map((unit) => unit.type))];
+        if (armyTypes.length) {
+          content += '<div class="map-context-group"><span>ВЫБОР ЦЕЛЕЙ</span>';
+          content += armyTypes.map((type) => {
+            const stats = combatUnitStatsForUi(type, currentScienceLevel());
+            const lines = stats?.targetableLines || [1];
+            const unitName = COMBAT_UNIT_UI[type]?.name || type;
+            return '<label class="map-context-field">' + escapeHtml(unitName) +
+              '<select data-battle-target-type="' + escapeHtml(type) + '">' +
+              lines.map((line) => '<option value="' + String(line) + '">' +
+                String(line) + '-я линия</option>').join('') +
+              '</select></label>';
+          }).join('') + '</div>';
+        }
+        const ability = GENERAL_ABILITY_UI[commander.activeAbilityId];
+        if (!ownSide?.activeAbilityUsed && ability) {
+          content += '<label class="map-context-field">Активная способность (один раз за бой)' +
+            '<select id="battle-active-ability"><option value="">Не использовать</option>' +
+            '<option value="' + escapeHtml(commander.activeAbilityId) + '">' +
+            escapeHtml(ability.name) + ' — ' + escapeHtml(ability.effect) +
+            '</option></select></label>';
+        } else {
+          content += '<small>' + (ownSide?.activeAbilityUsed
+            ? 'Активная способность уже использована в этом бою.'
+            : 'У генерала нет активной способности.') + '</small>';
+        }
+        content += queuedCommand
+          ? '<small>Тактический приказ уже добавлен на этот ход.</small>'
+          : '<button class="map-context-action" type="button" data-map-action="send-battle-command"' +
+            (state.turnStatus?.ordersAccepting !== true ? ' disabled' : '') +
+            ' data-battle-id="' + escapeHtml(activeBattle.id) + '">' +
+            'Отдать тактический приказ</button>';
+      }
+      content += '</div>';
+    }
 
     if (!state.campaign?.countryId && !adminMode) {
       content += '<button class="map-context-action" type="button" data-map-action="choose-spawn" ' +
@@ -4089,6 +4203,30 @@
             return;
           }
           setArmyMovementMode(army);
+        } else if (action === 'send-battle-command') {
+          const battle = (state.mapView?.battles || []).find((item) =>
+            item.id === button.dataset.battleId &&
+            item.status === 'active' && item.x === cell.x && item.y === cell.y &&
+            item.sides.some((side) => side.countryId === ownCountry?.id),
+          );
+          const side = battle?.sides.find((item) => item.countryId === ownCountry?.id);
+          const targets = {};
+          menu.querySelectorAll('[data-battle-target-type]').forEach((select) => {
+            if (select.dataset.battleTargetType) {
+              targets[select.dataset.battleTargetType] = Number(select.value);
+            }
+          });
+          const activeAbilityId = menu.querySelector('#battle-active-ability')?.value || null;
+          if (!battle || !side) {
+            showToast('Сражение больше не найдено.', true);
+          } else {
+            await createMapOrder('battle_command', {
+              battleId: battle.id,
+              armyId: side.armyId,
+              targets,
+              ...(activeAbilityId ? { activeAbilityId } : {}),
+            });
+          }
         } else if (action === 'construction') {
           await createMapOrder('construction', {
             x: cell.x,
@@ -4532,6 +4670,27 @@
         ctx.restore();
       }
     }
+    for (const battle of (state.mapView.battles || [])) {
+      if (battle.status !== 'active') continue;
+      const px = left + battle.x * cellSize;
+      const py = top + battle.y * cellSize;
+      ctx.save();
+      ctx.fillStyle = 'rgba(170, 35, 29, 0.88)';
+      ctx.strokeStyle = '#fff2d6';
+      ctx.lineWidth = Math.max(1.2, cellSize * 0.08);
+      ctx.beginPath();
+      ctx.arc(px + cellSize * 0.5, py + cellSize * 0.5, Math.max(5, cellSize * 0.34), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (cellSize >= 12) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold ' + Math.max(8, cellSize * 0.42) + 'px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚔', px + cellSize * 0.5, py + cellSize * 0.5);
+      }
+      ctx.restore();
+    }
     for (const reservation of (state.mapView.reservations || [])) {
       ctx.save();
       ctx.setLineDash([5, 3]);
@@ -4863,6 +5022,7 @@
       research: 'Исследование',
       diplomacy: 'Дипломатия',
       battle: 'Боевой приказ',
+      battle_command: 'Тактический приказ',
       unit_recruitment: 'Найм юнита',
       general_recruitment: 'Найм генерала',
       army_formation: 'Формирование отряда',
@@ -5188,6 +5348,8 @@
       ' · ' + String(general.stars) + '/6 звёзд</strong><small>Содержание ' +
       String(general.upkeep) + ' мон./ход · ' +
       (general.armyId ? 'Командует сформированным отрядом' : 'Свободен, ожидает назначения') +
+      (general.passiveAbilityId ? ' · Пассивная: ' + escapeHtml(GENERAL_ABILITY_UI[general.passiveAbilityId]?.name || general.passiveAbilityId) : '') +
+      (general.activeAbilityId ? ' · Активная: ' + escapeHtml(GENERAL_ABILITY_UI[general.activeAbilityId]?.name || general.activeAbilityId) : '') +
       '</small></div>'
     ).join('');
     const armyCards = armies.map((army) => {

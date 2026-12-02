@@ -8,6 +8,13 @@ import type {
 } from '@paper-wars/domain';
 import { toId } from '@paper-wars/shared';
 import {
+  assignGeneralAbilities,
+  advanceRetreatingArmies,
+  resolveBattlePhase,
+  type BattleCommand,
+  type BattleState,
+} from './battle-system.js';
+import {
   getArmySizeProfile,
   getCombatUnitDefinition,
   getCombatUnitStats,
@@ -78,6 +85,8 @@ export interface BaselineWorldState extends Record<string, unknown> {
     readonly terrain: string;
   };
   readonly countries: readonly BaselineCountryState[];
+  /** Persisted active and completed battlefield state. */
+  readonly battles?: readonly BattleState[];
   /** Worker-only country IDs with an administrator owner. */
   readonly adminCountryIds?: readonly string[];
   /** Worker-only hydration data; deliberately removed from the next public world snapshot. */
@@ -449,6 +458,15 @@ export function createBaselineTurnResolver(): TurnResolver<
     const orderResults: OrderResolution[] = [];
     const actionsUsedByCountry = new Map<string, number>();
     const movedArmies = new Set<string>();
+    const activeBattleArmyIds = new Set(
+      (state.battles ?? [])
+        .filter((battle) => battle.status === 'active')
+        .flatMap((battle) => battle.sides.map((side) => side.armyId)),
+    );
+    const battleCommands: BattleCommand[] = [];
+    const encounterDefenderArmyIds = new Set<string>();
+    let battles: BattleState[] = [...(state.battles ?? [])];
+    let battleReports: Readonly<Record<string, unknown>>[] = [];
     let colonizedCells = 0;
     let discoveriesRolled = 0;
     let constructions = 0;
@@ -675,6 +693,7 @@ export function createBaselineTurnResolver(): TurnResolver<
       const actionsUsed = actionsUsedByCountry.get(country.id) ?? 0;
       const requestedBuildingType = String(order.payload['buildingType'] ?? '');
       const isFreeUpgrade =
+        order.type === 'battle_command' ||
         order.type === 'structure_removal' ||
         (order.type === 'construction' &&
           (requestedBuildingType === 'field_level_2' ||
@@ -695,6 +714,146 @@ export function createBaselineTurnResolver(): TurnResolver<
         continue;
       }
       if (!isFreeUpgrade) actionsUsedByCountry.set(country.id, actionsUsed + 1);
+
+      if (order.type === 'battle_command') {
+        const battleId = order.payload['battleId'];
+        const armyId = order.payload['armyId'];
+        if (
+          typeof battleId !== 'string' ||
+          battleId.trim().length === 0 ||
+          typeof armyId !== 'string' ||
+          armyId.trim().length === 0
+        ) {
+          orderResults.push(
+            rejection(order.id, 'INVALID_BATTLE_COMMAND', 'Укажи сражение и свой отряд.'),
+          );
+          continue;
+        }
+        const battle = battles.find(
+          (candidate) => candidate.id === battleId && candidate.status === 'active',
+        );
+        const side = battle?.sides.find(
+          (candidate) => candidate.countryId === country.id && candidate.armyId === armyId,
+        );
+        const army = country.armies.find((candidate) => candidate.id === armyId);
+        if (!battle || !side || !army) {
+          orderResults.push(
+            rejection(order.id, 'BATTLE_NOT_FOUND', 'Активное сражение или твой отряд не найдены.'),
+          );
+          continue;
+        }
+        const general =
+          army.generalId === null
+            ? undefined
+            : country.generals.find((candidate) => candidate.id === army.generalId);
+        if (!general) {
+          orderResults.push(
+            rejection(
+              order.id,
+              'BATTLE_AI_CONTROLLED',
+              'Отряд без генерала управляется простым ИИ и не принимает ручные боевые приказы.',
+            ),
+          );
+          continue;
+        }
+        if (
+          battleCommands.some(
+            (command) => command.battleId === battleId && command.armyId === armyId,
+          )
+        ) {
+          orderResults.push(
+            rejection(
+              order.id,
+              'BATTLE_COMMAND_ALREADY_SET',
+              'Для этого отряда уже задан боевой приказ.',
+            ),
+          );
+          continue;
+        }
+        const targetsValue = order.payload['targets'];
+        if (
+          targetsValue !== undefined &&
+          (typeof targetsValue !== 'object' || targetsValue === null || Array.isArray(targetsValue))
+        ) {
+          orderResults.push(
+            rejection(order.id, 'INVALID_BATTLE_TARGETS', 'Цели атаки заданы в неверном формате.'),
+          );
+          continue;
+        }
+        const targets: Record<string, number> = {};
+        let invalidTarget = false;
+        if (
+          typeof targetsValue === 'object' &&
+          targetsValue !== null &&
+          !Array.isArray(targetsValue)
+        ) {
+          for (const [unitType, targetLine] of Object.entries(targetsValue)) {
+            if (
+              !isCombatUnitType(unitType) ||
+              !isCoordinate(targetLine) ||
+              targetLine < 1 ||
+              targetLine > 3
+            ) {
+              invalidTarget = true;
+              break;
+            }
+            targets[unitType] = targetLine;
+          }
+        }
+        if (invalidTarget) {
+          orderResults.push(
+            rejection(
+              order.id,
+              'INVALID_BATTLE_TARGETS',
+              'Выбери линию цели от 1 до 3 для каждого типа юнитов.',
+            ),
+          );
+          continue;
+        }
+        const activeAbilityId = order.payload['activeAbilityId'];
+        if (activeAbilityId !== undefined) {
+          if (
+            typeof activeAbilityId !== 'string' ||
+            activeAbilityId !== general.activeAbilityId ||
+            side.activeAbilityUsed
+          ) {
+            orderResults.push(
+              rejection(
+                order.id,
+                'BATTLE_ABILITY_UNAVAILABLE',
+                'Эта активная способность отсутствует у генерала или уже использована в этом бою.',
+              ),
+            );
+            continue;
+          }
+        }
+        battleCommands.push({
+          battleId,
+          countryId: country.id,
+          armyId,
+          targets,
+          ...(typeof activeAbilityId === 'string' ? { activeAbilityId } : {}),
+        });
+        orderResults.push({
+          orderId: order.id,
+          status: 'accepted',
+          resultCode: 'BATTLE_COMMAND_ACCEPTED',
+          message: 'Тактический приказ принят. Он будет исполнен в фазе боя.',
+          data: { battleId, armyId, activeAbilityId: activeAbilityId ?? null },
+        });
+        emit(
+          order.id,
+          country.id,
+          'battle.commanded',
+          {
+            battleId,
+            armyId,
+            activeAbilityId: activeAbilityId ?? null,
+          },
+          'private',
+        );
+        continue;
+      }
 
       const x = order.payload['x'];
       const y = order.payload['y'];
@@ -725,6 +884,23 @@ export function createBaselineTurnResolver(): TurnResolver<
         if (army === undefined) {
           orderResults.push(
             rejection(order.id, 'ARMY_NOT_FOUND', 'Отряд не найден в твоём государстве.'),
+          );
+          continue;
+        }
+        if (
+          activeBattleArmyIds.has(army.id) ||
+          army.retreatTargetX !== undefined ||
+          army.retreatTargetY !== undefined ||
+          (army.fledUntilTurn !== undefined && army.fledUntilTurn >= snapshot.turnNumber)
+        ) {
+          orderResults.push(
+            rejection(
+              order.id,
+              'ARMY_UNAVAILABLE',
+              activeBattleArmyIds.has(army.id)
+                ? 'Отряд участвует в активном бою и не может покинуть клетку.'
+                : 'Отряд отступает к столице и временно не принимает приказы движения.',
+            ),
           );
           continue;
         }
@@ -872,6 +1048,14 @@ export function createBaselineTurnResolver(): TurnResolver<
         }
 
         const origin = { x: army.x, y: army.y };
+        for (const enemyCountry of countries) {
+          if (enemyCountry.id === country.id) continue;
+          for (const enemyArmy of enemyCountry.armies) {
+            if (enemyArmy.x === x && enemyArmy.y === y) {
+              encounterDefenderArmyIds.add(enemyArmy.id);
+            }
+          }
+        }
         country.armies = country.armies.map((candidate) =>
           candidate.id === army.id ? { ...candidate, x, y } : candidate,
         );
@@ -1096,8 +1280,13 @@ export function createBaselineTurnResolver(): TurnResolver<
             order.id,
           ].join(':'),
         );
+        const abilities = assignGeneralAbilities(
+          random,
+          `${country.id}:general-abilities:${snapshot.turnNumber}:${order.id}`,
+        );
         const general: GeneralState = {
           id: generalId,
+          ...abilities,
           name:
             typeof requestedName === 'string'
               ? requestedName.trim()
@@ -1117,6 +1306,8 @@ export function createBaselineTurnResolver(): TurnResolver<
           name: general.name,
           stars,
           upkeep,
+          passiveAbilityId: abilities.passiveAbilityId,
+          activeAbilityId: abilities.activeAbilityId,
           barracksCellId: barracks.id,
           x,
           y,
@@ -1126,7 +1317,17 @@ export function createBaselineTurnResolver(): TurnResolver<
           status: 'accepted',
           resultCode: 'GENERAL_RECRUITED',
           message: `${general.name}: сервер присвоил качество ${stars}/6. Содержание — ${upkeep} монет за ход.`,
-          data: { generalId, name: general.name, stars, upkeep, barracksCellId: barracks.id, x, y },
+          data: {
+            generalId,
+            name: general.name,
+            stars,
+            upkeep,
+            passiveAbilityId: abilities.passiveAbilityId,
+            activeAbilityId: abilities.activeAbilityId,
+            barracksCellId: barracks.id,
+            x,
+            y,
+          },
         });
         continue;
       }
@@ -1887,6 +2088,29 @@ export function createBaselineTurnResolver(): TurnResolver<
       );
     }
 
+    advanceRetreatingArmies({
+      countries,
+      terrain,
+      width: mapWidth,
+      height: mapHeight,
+      turnNumber: snapshot.turnNumber,
+      season: seasonInfo.season,
+    });
+    const battlePhase = resolveBattlePhase({
+      campaignId: snapshot.campaignId,
+      turnNumber: snapshot.turnNumber,
+      countries,
+      battles,
+      commands: battleCommands,
+      defenderArmyIds: encounterDefenderArmyIds,
+      random,
+    });
+    battles = [...battlePhase.battles];
+    battleReports = [...battlePhase.battleReports];
+    for (const battleEvent of battlePhase.events) {
+      emit(battleEvent.orderId, battleEvent.countryId, battleEvent.type, battleEvent.payload);
+    }
+
     const countryEconomies: Array<Record<string, unknown>> = [];
     for (const country of countries) {
       if (!country.economyEnabled) continue;
@@ -2049,6 +2273,7 @@ export function createBaselineTurnResolver(): TurnResolver<
       ...persistentState,
       turnNumber: snapshot.turnNumber + 1,
       countries,
+      battles,
     };
 
     return {
@@ -2072,7 +2297,7 @@ export function createBaselineTurnResolver(): TurnResolver<
         constructions,
         countries: countryEconomies,
       },
-      battleReports: [],
+      battleReports,
       campaignEnded: false,
     };
   };
