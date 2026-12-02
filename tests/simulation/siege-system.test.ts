@@ -22,6 +22,7 @@ describe('tower control and fortress defense state', () => {
     expect(canMoveWithinTowerControl(current, backtrack, backtrack, tower, false)).toBe(true);
     expect(canMoveWithinTowerControl(current, tower, backtrack, tower, true)).toBe(true);
     expect(canMoveWithinTowerControl(current, tower, backtrack, tower, false)).toBe(false);
+    expect(canMoveWithinTowerControl(current, { x: 2, y: 1 }, null, tower, false)).toBe(false);
     expect(canMoveWithinTowerControl(
       current,
       { x: 2, y: 3 },

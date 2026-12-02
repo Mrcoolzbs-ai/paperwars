@@ -2591,7 +2591,7 @@
     if (next.x === tower.x && next.y === tower.y) return isDestination;
     if (!mapIsInsideTowerControl(current.x, current.y, tower)) return true;
     if (backtrack) return next.x === backtrack.x && next.y === backtrack.y;
-    return !mapIsInsideTowerControl(next.x, next.y, tower);
+    return false;
   }
 
   function mapAdjacentWaterCount(x, y) {

@@ -62,7 +62,7 @@ export function canMoveWithinTowerControl(
   if (isSameCoordinate(next, tower)) return isDestination;
   if (!isWithinTowerControlRadius(current.x, current.y, tower.x, tower.y)) return true;
   if (backtrack !== null) return isSameCoordinate(next, backtrack);
-  return !isWithinTowerControlRadius(next.x, next.y, tower.x, tower.y);
+  return false;
 }
 
 export function registerFortressSiegeAttempt(
