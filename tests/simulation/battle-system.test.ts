@@ -242,6 +242,54 @@ describe('battle system', () => {
     );
   });
 
+  it('precision orders adds one to the attack die instead of adding attack damage', () => {
+    const first = createCountry('country-a', [['army-a', 1]]);
+    const second = createCountry('country-b', [['army-b', 1]]);
+    first.generals.push({
+      id: 'general-a',
+      name: 'Commander',
+      stars: 2,
+      upkeep: 5,
+      barracksCellId: 'army-a-barracks',
+      barracksX: 2,
+      barracksY: 2,
+      recruitedAtTurn: 1,
+      armyId: 'army-a',
+      passiveAbilityId: 'field_tactician',
+      activeAbilityId: 'precision_orders',
+    });
+    first.armies[0] = { ...first.armies[0]!, generalId: 'general-a' };
+    const battle = createBattle('country-a', 'army-a', 'country-b', 'army-b');
+    const result = resolveBattlePhase({
+      campaignId,
+      turnNumber: 2,
+      countries: [first, second],
+      battles: [battle],
+      commands: [
+        {
+          battleId: battle.id,
+          countryId: 'country-a',
+          armyId: 'army-a',
+          activeAbilityId: 'precision_orders',
+        },
+      ],
+      defenderArmyIds: new Set(),
+      random: createRandom(() => 1),
+    });
+
+    const actions = result.battleReports[0]?.['actions'] as ReadonlyArray<Record<string, unknown>>;
+    expect(actions).toContainEqual(
+      expect.objectContaining({
+        type: 'attack',
+        countryId: 'country-a',
+        d6: 1,
+        attackRoll: 2,
+        hit: true,
+        damage: 1,
+      }),
+    );
+  });
+
   it('assigns real passive and active combat abilities from committed random draws', () => {
     const calls: string[] = [];
     const random = createRandom((domain, drawId) => {

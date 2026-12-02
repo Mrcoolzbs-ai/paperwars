@@ -121,7 +121,7 @@ export const GENERAL_ACTIVE_ABILITIES: readonly GeneralAbilityDefinition[] = [
   {
     id: 'war_cry',
     name: 'Боевой клич',
-    description: 'Один раз за бой все атаки этого раунда получают +2 к атаке.',
+    description: 'Один раз за бой результат d6 всех атак этого раунда увеличивается на 1.',
     kind: 'active',
   },
   {
@@ -646,12 +646,9 @@ function resolveSideAttack(
               incomingEvasionPenalty,
           ),
         );
-        const hit = d6 > evasion;
-        const attackPower =
-          unitStats.attack +
-          passiveAttackBonus(passive) +
-          (active === 'war_cry' ? 2 : 0) +
-          (active === 'precision_orders' ? 2 : 0);
+        const attackRoll = d6 + (active === 'precision_orders' ? 1 : 0);
+        const hit = attackRoll > evasion;
+        const attackPower = unitStats.attack + passiveAttackBonus(passive) + (active === 'war_cry' ? 2 : 0);
         const armor = Math.max(
           0,
           targetStats.armor +
@@ -677,6 +674,7 @@ function resolveSideAttack(
           targetUnitId: target.id,
           targetType: target.type,
           d6,
+          attackRoll,
           evasionFaces: evasion,
           hit,
           damage,
