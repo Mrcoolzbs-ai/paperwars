@@ -4,10 +4,12 @@ import {
   GENERAL_ACTIVE_ABILITIES,
   GENERAL_PASSIVE_ABILITIES,
   resolveBattlePhase,
+  type ArmyState,
   type BattleCountryState,
   type BattleState,
+  type CombatUnitType,
+  type RecruitedUnitState,
 } from '@paper-wars/worker';
-import type { ArmyState, CombatUnitType, RecruitedUnitState } from '@paper-wars/worker';
 import { describe, expect, it } from 'vitest';
 
 const campaignId = '10000000-0000-4000-8000-000000000001';
