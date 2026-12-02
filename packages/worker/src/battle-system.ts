@@ -733,7 +733,7 @@ export function advanceRetreatingArmies(input: {
         const {
           retreatTargetX: _retreatTargetX,
           retreatTargetY: _retreatTargetY,
-          ...(arrived)
+          ...arrived
         } = army;
         return { ...arrived, x: nextX, y: nextY };
       }
