@@ -527,8 +527,6 @@ function resolveSideAttack(
   const attackerUnits = aliveUnits(attackerCountry, attackerArmy);
   const groups = groupUnitsByType(attackerUnits);
   const types = [...groups.keys()].sort((left, right) => {
-    const leftUnits = groups.get(left)!;
-    const rightUnits = groups.get(right)!;
     const leftInitiative =
       getCombatUnitStats(left, Math.max(getCombatUnitDefinition(left).requiredScience, scienceFor(attackerCountry))).initiative +
       passiveInitiativeBonus(passive);
@@ -546,7 +544,7 @@ function resolveSideAttack(
       Math.max(definition.requiredScience, scienceFor(attackerCountry)),
     );
     const targetLine = targetLineForCommand(type, command?.targets);
-    for (const [unitIndex, attackerUnit] of typeUnits.entries()) {
+    for (const attackerUnit of typeUnits) {
       if (!attackerCountry.units.some((unit) => unit.id === attackerUnit.id)) continue;
       const currentDefenders = aliveUnits(defenderCountry, defenderArmy);
       if (currentDefenders.length === 0) break;
