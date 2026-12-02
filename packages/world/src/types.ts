@@ -238,6 +238,8 @@ export interface CampaignMapArmyView {
   readonly romanNumeral: 'I' | 'II' | 'III' | 'IV';
   readonly movementRange: 7 | 5 | 3 | 1;
   readonly formedAtTurn: number;
+  readonly lastMovedFromX?: number;
+  readonly lastMovedFromY?: number;
   readonly fledUntilTurn?: number;
   readonly retreatTargetX?: number;
   readonly retreatTargetY?: number;
@@ -267,6 +269,32 @@ export interface CampaignMapBattleView {
   readonly completedAtTurn?: number | null;
   readonly completionReason?: string;
   readonly lastReport?: Readonly<Record<string, unknown>>;
+}
+
+export interface CampaignMapSiegeView {
+  readonly id: string;
+  readonly towerCellId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly attackerCountryId: string;
+  readonly attackerArmyId: string;
+  readonly defenderCountryId: string;
+  readonly startedAtTurn: number;
+  readonly requiredTurns: 3 | 4 | 5;
+  readonly progressTurns: number;
+  readonly status: 'active' | 'completed' | 'aborted';
+  readonly completedAtTurn?: number;
+  readonly completionReason?: string;
+}
+
+export interface CampaignMapFortressDefenseView {
+  readonly towerCellId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly defenderCountryId: string;
+  readonly successfulDefenses: number;
+  readonly nextDefenseChanceMultiplier: number;
+  readonly lastAttemptTurn: number;
 }
 
 export interface CampaignMapCountry {
@@ -325,6 +353,8 @@ export interface CampaignMapView {
   readonly terrain: string;
   readonly countries: readonly CampaignMapCountry[];
   readonly battles: readonly CampaignMapBattleView[];
+  readonly sieges?: readonly CampaignMapSiegeView[];
+  readonly fortressDefenses?: readonly CampaignMapFortressDefenseView[];
   readonly reservations: readonly CampaignSpawnReservation[];
 }
 

@@ -2573,6 +2573,27 @@
     );
   }
 
+  function mapEnemyTowers(ownCountryId) {
+    return (state.mapView?.countries || []).flatMap((country) =>
+      country.id === ownCountryId
+        ? []
+        : (country.cells || [])
+          .filter((cell) => cell.buildingType === 'tower')
+          .map((cell) => ({ x: cell.x, y: cell.y })),
+    );
+  }
+
+  function mapIsInsideTowerControl(x, y, tower) {
+    return Math.max(Math.abs(x - tower.x), Math.abs(y - tower.y)) === 1;
+  }
+
+  function mapTowerAllowsStep(current, next, backtrack, tower, isDestination) {
+    if (next.x === tower.x && next.y === tower.y) return isDestination;
+    if (!mapIsInsideTowerControl(current.x, current.y, tower)) return true;
+    if (backtrack) return next.x === backtrack.x && next.y === backtrack.y;
+    return !mapIsInsideTowerControl(next.x, next.y, tower);
+  }
+
   function mapAdjacentWaterCount(x, y) {
     let count = 0;
     const width = state.mapView?.width || 0;
@@ -3022,10 +3043,15 @@
       const winter = state.mapView.season === 'winter';
       const foreignCells = new Set();
       const enemyArmyCells = new Set();
+      const enemyTowerCells = new Set();
       const friendlyArmyCells = new Set();
+      const enemyTowers = mapEnemyTowers(own.id);
       for (const country of state.mapView.countries || []) {
         if (country.id !== own.id) {
-          for (const cell of country.cells || []) foreignCells.add(cell.x + ',' + cell.y);
+          for (const cell of country.cells || []) {
+            foreignCells.add(cell.x + ',' + cell.y);
+            if (cell.buildingType === 'tower') enemyTowerCells.add(cell.x + ',' + cell.y);
+          }
           for (const other of country.armies || []) enemyArmyCells.add(other.x + ',' + other.y);
         } else {
           for (const other of country.armies || []) {
@@ -3052,7 +3078,24 @@
           const key = x + ',' + y;
           if (friendlyArmyCells.has(key)) continue;
           const enemyAtDestination = enemyArmyCells.has(key);
-          if (foreignCells.has(key) && !enemyAtDestination) continue;
+          const enemyTowerAtDestination = enemyTowerCells.has(key);
+          if (foreignCells.has(key) && !enemyAtDestination && !enemyTowerAtDestination) continue;
+          const backtrack = current.path.length === 0
+            ? (Number.isInteger(army.lastMovedFromX) && Number.isInteger(army.lastMovedFromY)
+              ? { x: army.lastMovedFromX, y: army.lastMovedFromY }
+              : null)
+            : current.path.length === 1
+              ? { x: army.x, y: army.y }
+              : current.path[current.path.length - 2];
+          const nextPoint = { x, y };
+          let towerBlocked = false;
+          for (const tower of enemyTowers) {
+            if (!mapTowerAllowsStep(current, nextPoint, backtrack, tower, true)) {
+              towerBlocked = true;
+              break;
+            }
+          }
+          if (towerBlocked) continue;
           const terrain = terrainCodeAt(x, y);
           const isWater = terrain === 'w' || terrain === 'r';
           if (terrain !== 'l' && !isWater) continue;
@@ -3069,7 +3112,9 @@
             (target) => target.x !== x || target.y !== y,
           );
           state.mapCommandTargets.push({ x, y, path, cost: nextCost });
-          if (!enemyAtDestination) queue.push({ x, y, path, cost: nextCost });
+          if (!enemyAtDestination && !enemyTowerAtDestination) {
+            queue.push({ x, y, path, cost: nextCost });
+          }
         }
       }
       return;
@@ -3137,6 +3182,29 @@
     if (country.name) parts.push('<strong>' + escapeHtml(country.name) + '</strong>');
     if (owned.buildingType) {
       parts.push(buildingTooltipContent(owned.buildingType, owned));
+    }
+    if (owned.buildingType === 'tower') {
+      const siege = (state.mapView?.sieges || []).find(
+        (item) => item.status === 'active' && item.x === cell.x && item.y === cell.y,
+      );
+      const defense = (state.mapView?.fortressDefenses || []).find(
+        (item) => item.x === cell.x && item.y === cell.y,
+      );
+      if (siege) {
+        parts.push(
+          '<strong>Осада</strong><span>Ход ' + String(siege.progressTurns) + ' из ' +
+          String(siege.requiredTurns) + ' · осаждает: ' +
+          escapeHtml((state.mapView.countries || []).find((item) => item.id === siege.attackerCountryId)?.name || 'неизвестно') +
+          '</span>',
+        );
+      }
+      if (defense?.successfulDefenses) {
+        parts.push(
+          '<strong>Защита крепости</strong><span>Успешных оборон: ' +
+          String(defense.successfulDefenses) + ' · следующий множитель вероятности: ×' +
+          String(defense.nextDefenseChanceMultiplier) + '</span>',
+        );
+      }
     }
     if (owned.structureType) {
       parts.push(buildingTooltipContent(owned.structureType, owned));
@@ -3683,7 +3751,9 @@
               ? 'Приказ на формирование отряда добавлен в список.'
               : type === 'army_movement'
                 ? 'Приказ на перемещение отряда добавлен в список.'
-                : type === 'battle_command'
+                : type === 'siege'
+                  ? 'Приказ на осаду башни добавлен в список.'
+                  : type === 'battle_command'
                   ? 'Тактический приказ добавлен в список.'
                   : 'Приказ строительства добавлен в список.');
     } catch (error) {
@@ -3805,6 +3875,20 @@
     let content = `<header><strong>КЛЕТКА ${cell.x}, ${cell.y}</strong><button type="button" data-map-action="close" aria-label="Закрыть">×</button></header>`;
     content += `<p class="map-context-location">${isLand ? 'Суша' : 'Вода или река'} · ${anyCountryOwnsCell ? (ownedCell ? 'Твоя территория' : 'Чужая территория') : 'Свободная территория'}</p>`;
 
+    const enemyTowerCountry = (state.mapView.countries || []).find((item) =>
+      item.id !== ownCountry?.id &&
+      (item.cells || []).some((owned) =>
+        owned.x === cell.x && owned.y === cell.y && owned.buildingType === 'tower',
+      ),
+    );
+    const enemyTower = enemyTowerCountry?.cells?.find(
+      (owned) => owned.x === cell.x && owned.y === cell.y && owned.buildingType === 'tower',
+    );
+    const towerSiege = enemyTower
+      ? (state.mapView.sieges || []).find(
+        (item) => item.status === 'active' && item.x === cell.x && item.y === cell.y,
+      )
+      : null;
     const activeBattles = (state.mapView.battles || []).filter((battle) =>
       battle.status === 'active' && battle.x === cell.x && battle.y === cell.y &&
       battle.sides.some((side) => side.countryId === ownCountry?.id),
@@ -4165,6 +4249,32 @@
       }
       content += '</div>';
     }
+    if (enemyTowerCountry && enemyTower) {
+      content += '<div class="map-context-group"><span>ЗАМОК / БАШНЯ</span>';
+      if (towerSiege) {
+        content += '<small>Идёт осада: ' + String(towerSiege.progressTurns) + ' / ' +
+          String(towerSiege.requiredTurns) + ' ходов</small>';
+      } else {
+        const siegeArmies = (ownCountry?.armies || []).filter((army) =>
+          Math.max(Math.abs(army.x - cell.x), Math.abs(army.y - cell.y)) <= 1,
+        );
+        const plannedSiegeArmyIds = new Set((state.mapOrders || [])
+          .filter((order) => order.type === 'siege' && order.status !== 'discarded')
+          .map((order) => order.payload?.armyId));
+        if (state.turnStatus?.ordersAccepting === true && actionsRemaining > 0 && siegeArmies.length) {
+          content += siegeArmies.map((army) => {
+            const planned = plannedSiegeArmyIds.has(army.id);
+            return '<button class="map-context-action" type="button" data-map-action="start-siege" data-army-id="' +
+              escapeHtml(army.id) + '"' + (planned ? ' disabled' : '') + '>' +
+              'Осадить башню отрядом ' + escapeHtml(army.name || 'без названия') + ' · 1 ОД</button>';
+          }).join('');
+        } else {
+          content += '<small>Подведите отряд на башню или в соседнюю клетку, чтобы начать осаду.</small>';
+        }
+      }
+      content += '<small>Для захвата нужно удержать башню 3–5 ходов. Вражеские соседние клетки нельзя обходить через её радиус.</small></div>';
+    }
+
     const armiesAtCell = (ownCountry?.armies || []).filter(
       (army) => army.x === cell.x && army.y === cell.y,
     );
@@ -4203,6 +4313,18 @@
             return;
           }
           setArmyMovementMode(army);
+        } else if (action === 'start-siege') {
+          const army = (ownCountry?.armies || []).find((item) => item.id === button.dataset.armyId);
+          if (!army) {
+            showToast('Осаждающий отряд больше не найден.', true);
+            closeMapContextMenu();
+            return;
+          }
+          await createMapOrder('siege', {
+            x: cell.x,
+            y: cell.y,
+            armyId: army.id,
+          });
         } else if (action === 'send-battle-command') {
           const battle = (state.mapView?.battles || []).find((item) =>
             item.id === button.dataset.battleId &&
@@ -4669,6 +4791,24 @@
         }
         ctx.restore();
       }
+    }
+    for (const siege of (state.mapView.sieges || [])) {
+      if (siege.status !== 'active') continue;
+      const px = left + siege.x * cellSize;
+      const py = top + siege.y * cellSize;
+      ctx.save();
+      ctx.strokeStyle = '#d7a53b';
+      ctx.lineWidth = Math.max(1.2, cellSize * 0.075);
+      ctx.setLineDash([Math.max(2, cellSize * 0.16), Math.max(1, cellSize * 0.1)]);
+      ctx.strokeRect(px + cellSize * 0.08, py + cellSize * 0.08, cellSize * 0.84, cellSize * 0.84);
+      if (cellSize >= 12) {
+        ctx.fillStyle = '#fff2c2';
+        ctx.font = 'bold ' + Math.max(8, cellSize * 0.34) + 'px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('О', px + cellSize * 0.82, py + cellSize * 0.2);
+      }
+      ctx.restore();
     }
     for (const battle of (state.mapView.battles || [])) {
       if (battle.status !== 'active') continue;

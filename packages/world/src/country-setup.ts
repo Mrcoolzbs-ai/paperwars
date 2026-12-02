@@ -31,6 +31,8 @@ import type {
   CampaignMapGeneralView,
   CampaignMapArmyView,
   CampaignMapBattleView,
+  CampaignMapSiegeView,
+  CampaignMapFortressDefenseView,
   StartBuildingPlacement,
   StartBuildingType,
   AdditionalBuildingType,
@@ -979,6 +981,12 @@ export function createCountrySetupService(options: {
       const battles = Array.isArray(snapshotState?.['battles'])
         ? (snapshotState['battles'] as CampaignMapBattleView[])
         : [];
+      const sieges = Array.isArray(snapshotState?.['sieges'])
+        ? (snapshotState['sieges'] as CampaignMapSiegeView[])
+        : [];
+      const fortressDefenses = Array.isArray(snapshotState?.['fortressDefenses'])
+        ? (snapshotState['fortressDefenses'] as CampaignMapFortressDefenseView[])
+        : [];
       const cellOverlayByCoordinate = new Map<
         string,
         { structureType?: 'greenhouse' | 'dam' | 'bridge' | null; flooded?: boolean }
@@ -1175,6 +1183,8 @@ export function createCountrySetupService(options: {
         terrain: generatedMap.terrain,
         countries: [...groups.values()],
         battles,
+        sieges,
+        fortressDefenses,
         reservations: reservations.rows.map((row) => ({
           centerX: row.center_x,
           centerY: row.center_y,
