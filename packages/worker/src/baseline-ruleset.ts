@@ -729,8 +729,8 @@ export function createBaselineTurnResolver(): TurnResolver<
           );
           continue;
         }
-        const battle = battles.find((candidate) =>
-          candidate.id === battleId && candidate.status === 'active',
+        const battle = battles.find(
+          (candidate) => candidate.id === battleId && candidate.status === 'active',
         );
         const side = battle?.sides.find(
           (candidate) => candidate.countryId === country.id && candidate.armyId === armyId,
@@ -756,9 +756,17 @@ export function createBaselineTurnResolver(): TurnResolver<
           );
           continue;
         }
-        if (battleCommands.some((command) => command.battleId === battleId && command.armyId === armyId)) {
+        if (
+          battleCommands.some(
+            (command) => command.battleId === battleId && command.armyId === armyId,
+          )
+        ) {
           orderResults.push(
-            rejection(order.id, 'BATTLE_COMMAND_ALREADY_SET', 'Для этого отряда уже задан боевой приказ.'),
+            rejection(
+              order.id,
+              'BATTLE_COMMAND_ALREADY_SET',
+              'Для этого отряда уже задан боевой приказ.',
+            ),
           );
           continue;
         }
@@ -774,9 +782,18 @@ export function createBaselineTurnResolver(): TurnResolver<
         }
         const targets: Record<string, number> = {};
         let invalidTarget = false;
-        if (typeof targetsValue === 'object' && targetsValue !== null && !Array.isArray(targetsValue)) {
+        if (
+          typeof targetsValue === 'object' &&
+          targetsValue !== null &&
+          !Array.isArray(targetsValue)
+        ) {
           for (const [unitType, targetLine] of Object.entries(targetsValue)) {
-            if (!isCombatUnitType(unitType) || !isCoordinate(targetLine) || targetLine < 1 || targetLine > 3) {
+            if (
+              !isCombatUnitType(unitType) ||
+              !isCoordinate(targetLine) ||
+              targetLine < 1 ||
+              targetLine > 3
+            ) {
               invalidTarget = true;
               break;
             }
@@ -785,7 +802,11 @@ export function createBaselineTurnResolver(): TurnResolver<
         }
         if (invalidTarget) {
           orderResults.push(
-            rejection(order.id, 'INVALID_BATTLE_TARGETS', 'Выбери линию цели от 1 до 3 для каждого типа юнитов.'),
+            rejection(
+              order.id,
+              'INVALID_BATTLE_TARGETS',
+              'Выбери линию цели от 1 до 3 для каждого типа юнитов.',
+            ),
           );
           continue;
         }
@@ -820,11 +841,17 @@ export function createBaselineTurnResolver(): TurnResolver<
           message: 'Тактический приказ принят. Он будет исполнен в фазе боя.',
           data: { battleId, armyId, activeAbilityId: activeAbilityId ?? null },
         });
-        emit(order.id, country.id, 'battle.commanded', {
-          battleId,
-          armyId,
-          activeAbilityId: activeAbilityId ?? null,
-        }, 'private');
+        emit(
+          order.id,
+          country.id,
+          'battle.commanded',
+          {
+            battleId,
+            armyId,
+            activeAbilityId: activeAbilityId ?? null,
+          },
+          'private',
+        );
         continue;
       }
 

@@ -1038,8 +1038,15 @@ export function createCountrySetupService(options: {
             ) {
               continue;
             }
-            const overlay: { structureType?: 'greenhouse' | 'dam' | 'bridge' | null; flooded?: boolean } = {};
-            if (cellValue.structureType === 'greenhouse' || cellValue.structureType === 'dam' || cellValue.structureType === 'bridge') {
+            const overlay: {
+              structureType?: 'greenhouse' | 'dam' | 'bridge' | null;
+              flooded?: boolean;
+            } = {};
+            if (
+              cellValue.structureType === 'greenhouse' ||
+              cellValue.structureType === 'dam' ||
+              cellValue.structureType === 'bridge'
+            ) {
               overlay.structureType = cellValue.structureType;
             }
             if (cellValue.flooded === true) overlay.flooded = true;

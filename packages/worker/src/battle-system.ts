@@ -197,13 +197,15 @@ const FLEE_ON_D6: Readonly<Record<number, number>> = {
 
 function stableBattleId(value: string): string {
   const chars = Array.from(value).reduce(
-    (hash, character) => (Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0),
+    (hash, character) => Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0,
     2166136261,
   );
   const second = Math.imul(chars ^ 0x9e3779b9, 2246822519) >>> 0;
   const third = Math.imul(second ^ 0x85ebca6b, 3266489917) >>> 0;
   const fourth = Math.imul(third ^ 0xc2b2ae35, 668265263) >>> 0;
-  const hex = [chars, second, third, fourth].map((part) => part.toString(16).padStart(8, '0')).join('');
+  const hex = [chars, second, third, fourth]
+    .map((part) => part.toString(16).padStart(8, '0'))
+    .join('');
   return [
     hex.slice(0, 8),
     hex.slice(8, 12),
@@ -238,7 +240,9 @@ function sideFor(battle: BattleState, armyId: string): BattleSideState | undefin
 }
 
 function getGeneral(country: BattleCountryState, army: ArmyState): GeneralState | undefined {
-  return army.generalId ? country.generals.find((general) => general.id === army.generalId) : undefined;
+  return army.generalId
+    ? country.generals.find((general) => general.id === army.generalId)
+    : undefined;
 }
 
 function isRetreatProtected(army: ArmyState, turnNumber: number): boolean {
@@ -285,8 +289,9 @@ function getTargetLine(
   requestedLine: number | undefined,
 ): number | null {
   if (targetUnits.length === 0) return null;
-  const availableLines = [...new Set(targetUnits.map((unit) => statsFor(targetCountry, unit).line))]
-    .sort((left, right) => left - right);
+  const availableLines = [
+    ...new Set(targetUnits.map((unit) => statsFor(targetCountry, unit).line)),
+  ].sort((left, right) => left - right);
   const attackerStats = statsFor(attackerCountry, attacker);
   // First-line units attack the nearest occupied line. Ranged and cavalry units
   // may select only a line listed for their current combat-unit definition.
@@ -334,13 +339,13 @@ function commandFor(
 ): BattleCommand | undefined {
   return commands.find(
     (command) =>
-      command.battleId === battleId &&
-      command.countryId === countryId &&
-      command.armyId === armyId,
+      command.battleId === battleId && command.countryId === countryId && command.armyId === armyId,
   );
 }
 
-function groupUnitsByType(units: readonly RecruitedUnitState[]): Map<CombatUnitType, RecruitedUnitState[]> {
+function groupUnitsByType(
+  units: readonly RecruitedUnitState[],
+): Map<CombatUnitType, RecruitedUnitState[]> {
   const groups = new Map<CombatUnitType, RecruitedUnitState[]>();
   for (const unit of units) {
     const group = groups.get(unit.type) ?? [];
@@ -360,7 +365,12 @@ function moraleCheck(
   turnNumber: number,
   round: number,
   random: RandomSource,
-): { readonly side: BattleSideState; readonly fled: boolean; readonly threshold?: number; readonly roll?: number } {
+): {
+  readonly side: BattleSideState;
+  readonly fled: boolean;
+  readonly threshold?: number;
+  readonly roll?: number;
+} {
   const currentMorale = aliveUnits(country, army).length;
   let updated: BattleSideState = { ...side, currentMorale };
   const passed = new Set(side.passedThresholds);
@@ -372,7 +382,15 @@ function moraleCheck(
 
     const roll = random.uniform(
       'battle',
-      battle.id + ':turn:' + turnNumber + ':round:' + round + ':morale:' + army.id + ':' + threshold,
+      battle.id +
+        ':turn:' +
+        turnNumber +
+        ':round:' +
+        round +
+        ':morale:' +
+        army.id +
+        ':' +
+        threshold,
       1,
       6,
     );
@@ -408,7 +426,15 @@ function chooseRetreatLosses(
   for (let index = 0; index < count; index += 1) {
     const selected = random.uniform(
       'battle',
-      battle.id + ':turn:' + turnNumber + ':round:' + round + ':retreat-loss:' + army.id + ':' + index,
+      battle.id +
+        ':turn:' +
+        turnNumber +
+        ':round:' +
+        round +
+        ':retreat-loss:' +
+        army.id +
+        ':' +
+        index,
       0,
       candidates.length - 1,
     );
@@ -450,7 +476,12 @@ function applyRetreat(
   turnNumber: number,
   round: number,
   random: RandomSource,
-): { readonly army: ArmyState | null; readonly losses: readonly string[]; readonly retreatRoll: number; readonly capturedGeneral: GeneralState | null } {
+): {
+  readonly army: ArmyState | null;
+  readonly losses: readonly string[];
+  readonly retreatRoll: number;
+  readonly capturedGeneral: GeneralState | null;
+} {
   const retreatRoll = random.uniform(
     'battle',
     battle.id + ':turn:' + turnNumber + ':round:' + round + ':retreat-result:' + losingArmy.id,
@@ -459,16 +490,28 @@ function applyRetreat(
   );
   const retreatCount = retreatLossCount(retreatRoll);
   const units = aliveUnits(losingCountry, losingArmy);
-  const losses = chooseRetreatLosses(battle, losingArmy, units, turnNumber, round, random, retreatCount);
+  const losses = chooseRetreatLosses(
+    battle,
+    losingArmy,
+    units,
+    turnNumber,
+    round,
+    random,
+    retreatCount,
+  );
   losingCountry.units = losingCountry.units.filter((unit) => !losses.includes(unit.id));
   const remainingIds = losingArmy.unitIds.filter((unitId) => !losses.includes(unitId));
   const target = retreatTarget(losingCountry, losingArmy);
   let capturedGeneral: GeneralState | null = null;
 
   if (retreatRoll === 6 && losingArmy.generalId) {
-    const general = losingCountry.generals.find((candidate) => candidate.id === losingArmy.generalId);
+    const general = losingCountry.generals.find(
+      (candidate) => candidate.id === losingArmy.generalId,
+    );
     if (general) {
-      losingCountry.generals = losingCountry.generals.filter((candidate) => candidate.id !== general.id);
+      losingCountry.generals = losingCountry.generals.filter(
+        (candidate) => candidate.id !== general.id,
+      );
       capturedGeneral = {
         ...general,
         barracksCellId: winningArmy.barracksCellId,
@@ -528,11 +571,15 @@ function resolveSideAttack(
   const groups = groupUnitsByType(attackerUnits);
   const types = [...groups.keys()].sort((left, right) => {
     const leftInitiative =
-      getCombatUnitStats(left, Math.max(getCombatUnitDefinition(left).requiredScience, scienceFor(attackerCountry))).initiative +
-      passiveInitiativeBonus(passive);
+      getCombatUnitStats(
+        left,
+        Math.max(getCombatUnitDefinition(left).requiredScience, scienceFor(attackerCountry)),
+      ).initiative + passiveInitiativeBonus(passive);
     const rightInitiative =
-      getCombatUnitStats(right, Math.max(getCombatUnitDefinition(right).requiredScience, scienceFor(attackerCountry))).initiative +
-      passiveInitiativeBonus(passive);
+      getCombatUnitStats(
+        right,
+        Math.max(getCombatUnitDefinition(right).requiredScience, scienceFor(attackerCountry)),
+      ).initiative + passiveInitiativeBonus(passive);
     return rightInitiative - leftInitiative || left.localeCompare(right);
   });
 
@@ -557,7 +604,14 @@ function resolveSideAttack(
       );
       if (line === null) continue;
       const target = currentDefenders.find(
-        (unit) => getCombatUnitStats(unit.type, Math.max(getCombatUnitDefinition(unit.type).requiredScience, scienceFor(defenderCountry))).line === line,
+        (unit) =>
+          getCombatUnitStats(
+            unit.type,
+            Math.max(
+              getCombatUnitDefinition(unit.type).requiredScience,
+              scienceFor(defenderCountry),
+            ),
+          ).line === line,
       );
       if (!target) continue;
       const targetStats = getCombatUnitStats(
@@ -568,8 +622,17 @@ function resolveSideAttack(
       for (let attackIndex = 0; attackIndex < rolls; attackIndex += 1) {
         const d6 = random.uniform(
           'battle',
-          battle.id + ':turn:' + turnNumber + ':round:' + round + ':attack:' +
-            attackerArmy.id + ':' + attackerUnit.id + ':' + attackIndex,
+          battle.id +
+            ':turn:' +
+            turnNumber +
+            ':round:' +
+            round +
+            ':attack:' +
+            attackerArmy.id +
+            ':' +
+            attackerUnit.id +
+            ':' +
+            attackIndex,
           1,
           6,
         );
@@ -590,11 +653,11 @@ function resolveSideAttack(
           (active === 'war_cry' ? 2 : 0) +
           (active === 'precision_orders' ? 2 : 0);
         const armor = Math.max(
-        0,
-        targetStats.armor +
-          passiveArmorBonus(passiveId(getGeneral(defenderCountry, defenderArmy))) -
-          (active === 'armor_breaker' ? 1 : 0),
-      );
+          0,
+          targetStats.armor +
+            passiveArmorBonus(passiveId(getGeneral(defenderCountry, defenderArmy))) -
+            (active === 'armor_breaker' ? 1 : 0),
+        );
         const damage = hit ? Math.max(0, attackPower - armor) : 0;
         const remainingHealth = Math.max(0, target.currentHealth - damage);
         defenderCountry.units = defenderCountry.units.map((unit) =>
@@ -657,13 +720,16 @@ export function advanceRetreatingArmies(input: {
     const code = terrain[y * width + x];
     if (code !== 'l' && code !== 'w' && code !== 'r') return Number.POSITIVE_INFINITY;
     const isWater = code !== 'l';
-    const bridge = isWater && countries.some((country) =>
-      country.cells.some((cell) =>
-        cell.x === x &&
-        cell.y === y &&
-        (cell.structureType === 'bridge' || cell.buildingType === 'bridge'),
-      ),
-    );
+    const bridge =
+      isWater &&
+      countries.some((country) =>
+        country.cells.some(
+          (cell) =>
+            cell.x === x &&
+            cell.y === y &&
+            (cell.structureType === 'bridge' || cell.buildingType === 'bridge'),
+        ),
+      );
     if (isWater) return season === 'winter' || bridge ? 1 : 2;
     return season === 'winter' ? 2 : 1;
   };
@@ -679,7 +745,11 @@ export function advanceRetreatingArmies(input: {
       }
       const targetKey = army.retreatTargetX + ',' + army.retreatTargetY;
       if (army.x === army.retreatTargetX && army.y === army.retreatTargetY) {
-        const { retreatTargetX: _retreatTargetX, retreatTargetY: _retreatTargetY, ...arrived } = army;
+        const {
+          retreatTargetX: _retreatTargetX,
+          retreatTargetY: _retreatTargetY,
+          ...arrived
+        } = army;
         return arrived;
       }
 
@@ -687,7 +757,12 @@ export function advanceRetreatingArmies(input: {
       const distances = new Map<string, number>([[startKey, 0]]);
       const paths = new Map<string, Array<{ x: number; y: number }>>([[startKey, []]]);
       const queue = [{ x: army.x, y: army.y, cost: 0 }];
-      const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+      const directions = [
+        [0, -1],
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+      ];
       while (queue.length > 0) {
         queue.sort((left, right) => left.cost - right.cost);
         const current = queue.shift()!;
@@ -702,8 +777,8 @@ export function advanceRetreatingArmies(input: {
           const owner = owners.get(key);
           if (owner !== undefined && owner !== country.id) continue;
           const occupied = countries.some((candidate) =>
-            candidate.armies.some((other) =>
-              other.id !== army.id && other.x === x && other.y === y,
+            candidate.armies.some(
+              (other) => other.id !== army.id && other.x === x && other.y === y,
             ),
           );
           if (occupied) continue;
@@ -755,13 +830,13 @@ export function resolveBattlePhase(input: {
   const battleReports: Array<Readonly<Record<string, unknown>>> = [];
   const countriesById = new Map(countries.map((country) => [country.id, country]));
 
-  const armyPairsAtCells = new Map<string, Array<{ country: BattleCountryState; army: ArmyState }>>();
+  const armyPairsAtCells = new Map<
+    string,
+    Array<{ country: BattleCountryState; army: ArmyState }>
+  >();
   for (const country of countries) {
     for (const army of country.armies) {
-      if (
-        army.unitIds.length === 0 ||
-        isRetreatProtected(army, turnNumber)
-      ) continue;
+      if (army.unitIds.length === 0 || isRetreatProtected(army, turnNumber)) continue;
       const key = army.x + ',' + army.y;
       const list = armyPairsAtCells.get(key) ?? [];
       list.push({ country, army });
@@ -771,9 +846,7 @@ export function resolveBattlePhase(input: {
 
   for (const [coordinate, participants] of armyPairsAtCells) {
     if (participants.length < 2) continue;
-    participants.sort((left, right) =>
-      left.army.id.localeCompare(right.army.id),
-    );
+    participants.sort((left, right) => left.army.id.localeCompare(right.army.id));
     const engagedArmyIds = new Set(
       battles
         .filter((battle) => battle.status === 'active')
@@ -884,12 +957,23 @@ export function resolveBattlePhase(input: {
     }>;
     if (sides.some((item) => item.country === undefined || item.army === undefined)) {
       battle = completeBattle(battle, turnNumber, null, 'participant_missing');
-      battles = battles.map((item) => item.id === battle.id ? battle : item);
+      battles = battles.map((item) => (item.id === battle.id ? battle : item));
       continue;
     }
-    const first = sides[0] as { side: BattleSideState; country: BattleCountryState; army: ArmyState };
-    const second = sides[1] as { side: BattleSideState; country: BattleCountryState; army: ArmyState };
-    if (aliveUnits(first.country, first.army).length === 0 || aliveUnits(second.country, second.army).length === 0) {
+    const first = sides[0] as {
+      side: BattleSideState;
+      country: BattleCountryState;
+      army: ArmyState;
+    };
+    const second = sides[1] as {
+      side: BattleSideState;
+      country: BattleCountryState;
+      army: ArmyState;
+    };
+    if (
+      aliveUnits(first.country, first.army).length === 0 ||
+      aliveUnits(second.country, second.army).length === 0
+    ) {
       const firstAlive = aliveUnits(first.country, first.army).length > 0;
       battle = completeBattle(
         battle,
@@ -897,7 +981,7 @@ export function resolveBattlePhase(input: {
         firstAlive ? first.country.id : second.country.id,
         'army_destroyed',
       );
-      battles = battles.map((item) => item.id === battle.id ? battle : item);
+      battles = battles.map((item) => (item.id === battle.id ? battle : item));
       continue;
     }
 
@@ -921,9 +1005,7 @@ export function resolveBattlePhase(input: {
     const firstInit = maxInitiative(first.country, first.army, firstPassive);
     const secondInit = maxInitiative(second.country, second.army, secondPassive);
     const firstActsFirst =
-      firstInit === secondInit
-        ? battle.defenderArmyId === first.army.id
-        : firstInit > secondInit;
+      firstInit === secondInit ? battle.defenderArmyId === first.army.id : firstInit > secondInit;
     const order = firstActsFirst ? [first, second] : [second, first];
     const commandsForArmy = new Map<string, BattleCommand | undefined>([
       [first.army.id, firstCommand],
@@ -951,7 +1033,10 @@ export function resolveBattlePhase(input: {
         if (abilityId === 'rally') {
           const wounded = aliveUnits(participant.country, participant.army)
             .filter((unit) => unit.currentHealth < statsFor(participant.country, unit).health)
-            .sort((left, right) => left.currentHealth - right.currentHealth || left.id.localeCompare(right.id));
+            .sort(
+              (left, right) =>
+                left.currentHealth - right.currentHealth || left.id.localeCompare(right.id),
+            );
           const healTarget = wounded[0];
           if (healTarget) {
             const maxHealth = statsFor(participant.country, healTarget).health;
@@ -1048,18 +1133,27 @@ export function resolveBattlePhase(input: {
           activeForArmy.get(currentArmy.id) ?? null,
           roundEvasionPenalty.get(opposing.army.id) ?? 0,
         );
-        reportActions.push(...attacks.attacks.map((attack) => ({
-          type: 'attack',
-          countryId: participant.country.id,
-          armyId: currentArmy.id,
-          ...attack,
-        })));
+        reportActions.push(
+          ...attacks.attacks.map((attack) => ({
+            type: 'attack',
+            countryId: participant.country.id,
+            armyId: currentArmy.id,
+            ...attack,
+          })),
+        );
         if (passiveId(general) === 'field_medic') {
-          const wounded = aliveUnits(participant.country, currentArmy)
-            .filter((unit) => unit.currentHealth < statsFor(participant.country, unit).health);
+          const wounded = aliveUnits(participant.country, currentArmy).filter(
+            (unit) => unit.currentHealth < statsFor(participant.country, unit).health,
+          );
           participant.country.units = participant.country.units.map((unit) =>
             wounded.some((item) => item.id === unit.id)
-              ? { ...unit, currentHealth: Math.min(statsFor(participant.country, unit).health, unit.currentHealth + 1) }
+              ? {
+                  ...unit,
+                  currentHealth: Math.min(
+                    statsFor(participant.country, unit).health,
+                    unit.currentHealth + 1,
+                  ),
+                }
               : unit,
           );
         }
@@ -1083,9 +1177,13 @@ export function resolveBattlePhase(input: {
 
     const firstRemaining = findArmy(first.country, first.army.id);
     const secondRemaining = findArmy(second.country, second.army.id);
-    if (!completed && (!firstRemaining || !secondRemaining ||
+    if (
+      !completed &&
+      (!firstRemaining ||
+        !secondRemaining ||
         aliveUnits(first.country, firstRemaining).length === 0 ||
-        aliveUnits(second.country, secondRemaining).length === 0)) {
+        aliveUnits(second.country, secondRemaining).length === 0)
+    ) {
       winnerCountryId =
         firstRemaining && aliveUnits(first.country, firstRemaining).length > 0
           ? first.country.id
@@ -1135,17 +1233,19 @@ export function resolveBattlePhase(input: {
       }),
     };
     const battleWithReport = { ...completedBattle, lastReport: report };
-    battles = battles.map((item) => item.id === battle.id ? battleWithReport : item);
+    battles = battles.map((item) => (item.id === battle.id ? battleWithReport : item));
     battleReports.push(report);
     for (const side of battle.sides) {
       events.push(event(battle.id, turnNumber, side.countryId, 'battle.round', report));
       if (completed) {
-        events.push(event(battle.id, turnNumber, side.countryId, 'battle.completed', {
-          battleId: battle.id,
-          winnerCountryId,
-          x: battle.x,
-          y: battle.y,
-        }));
+        events.push(
+          event(battle.id, turnNumber, side.countryId, 'battle.completed', {
+            battleId: battle.id,
+            winnerCountryId,
+            x: battle.x,
+            y: battle.y,
+          }),
+        );
       }
     }
   }

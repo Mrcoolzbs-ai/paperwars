@@ -40,7 +40,10 @@ function createArmy(
   x: number,
   y: number,
 ): { readonly army: ArmyState; readonly units: RecruitedUnitState[] } {
-  const unitIds = Array.from({ length: unitCount }, (_, index) => id + '-unit-' + String(index + 1));
+  const unitIds = Array.from(
+    { length: unitCount },
+    (_, index) => id + '-unit-' + String(index + 1),
+  );
   const army: ArmyState = {
     id,
     name: id,
@@ -49,7 +52,8 @@ function createArmy(
     barracksCellId: id + '-barracks',
     x,
     y,
-    size: unitCount <= 10 ? 'light' : unitCount <= 20 ? 'medium' : unitCount <= 30 ? 'heavy' : 'huge',
+    size:
+      unitCount <= 10 ? 'light' : unitCount <= 20 ? 'medium' : unitCount <= 30 ? 'heavy' : 'huge',
     romanNumeral: unitCount <= 10 ? 'I' : unitCount <= 20 ? 'II' : unitCount <= 30 ? 'III' : 'IV',
     movementRange: unitCount <= 10 ? 7 : unitCount <= 20 ? 5 : unitCount <= 30 ? 3 : 1,
     formedAtTurn: 1,
@@ -208,12 +212,14 @@ describe('battle system', () => {
       turnNumber: 2,
       countries: [first, second],
       battles: [battle],
-      commands: [{
-        battleId: battle.id,
-        countryId: 'country-a',
-        armyId: 'army-a',
-        activeAbilityId: 'war_cry',
-      }],
+      commands: [
+        {
+          battleId: battle.id,
+          countryId: 'country-a',
+          armyId: 'army-a',
+          activeAbilityId: 'war_cry',
+        },
+      ],
       defenderArmyIds: new Set(),
       random: createRandom(),
     });
@@ -227,11 +233,13 @@ describe('battle system', () => {
       ],
     });
     const actions = result.battleReports[0]?.['actions'] as ReadonlyArray<Record<string, unknown>>;
-    expect(actions).toContainEqual(expect.objectContaining({
-      type: 'attack',
-      countryId: 'country-a',
-      damage: 3,
-    }));
+    expect(actions).toContainEqual(
+      expect.objectContaining({
+        type: 'attack',
+        countryId: 'country-a',
+        damage: 3,
+      }),
+    );
   });
 
   it('assigns real passive and active combat abilities from committed random draws', () => {
@@ -242,8 +250,12 @@ describe('battle system', () => {
     });
     const abilities = assignGeneralAbilities(random, 'country-a:general:one');
 
-    expect(GENERAL_PASSIVE_ABILITIES.some((ability) => ability.id === abilities.passiveAbilityId)).toBe(true);
-    expect(GENERAL_ACTIVE_ABILITIES.some((ability) => ability.id === abilities.activeAbilityId)).toBe(true);
+    expect(
+      GENERAL_PASSIVE_ABILITIES.some((ability) => ability.id === abilities.passiveAbilityId),
+    ).toBe(true);
+    expect(
+      GENERAL_ACTIVE_ABILITIES.some((ability) => ability.id === abilities.activeAbilityId),
+    ).toBe(true);
     expect(calls).toEqual([
       'general:country-a:general:one:passive-ability',
       'general:country-a:general:one:active-ability',
@@ -294,8 +306,9 @@ describe('battle system', () => {
       random,
     });
 
-    const retreat = (result.battleReports[0]?.['actions'] as ReadonlyArray<Record<string, unknown>>)
-      .find((action) => action['type'] === 'retreat');
+    const retreat = (
+      result.battleReports[0]?.['actions'] as ReadonlyArray<Record<string, unknown>>
+    ).find((action) => action['type'] === 'retreat');
     expect(retreat).toMatchObject({ d6: 1, lostUnitIds: [] });
     expect(result.battles[0]).toMatchObject({
       status: 'completed',
