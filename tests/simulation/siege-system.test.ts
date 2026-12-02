@@ -62,18 +62,29 @@ describe('tower control and fortress defense state', () => {
       turnNumber: 1,
     });
     const defended = registerFortressDefenseSuccess(attempt, 2);
-    const afterRest = registerFortressSiegeAttempt(defended, {
+    const afterFiveIdleTurns = registerFortressSiegeAttempt(defended, {
       towerCellId: 'tower-one',
       x: 8,
       y: 5,
       defenderCountryId: 'defender',
       turnNumber: 8,
     });
+    expect(afterFiveIdleTurns).toMatchObject({
+      successfulDefenses: 1,
+      nextDefenseChanceMultiplier: 0.5,
+    });
 
-    expect(afterRest).toMatchObject({
+    const afterSixIdleTurns = registerFortressSiegeAttempt(defended, {
+      towerCellId: 'tower-one',
+      x: 8,
+      y: 5,
+      defenderCountryId: 'defender',
+      turnNumber: 9,
+    });
+    expect(afterSixIdleTurns).toMatchObject({
       successfulDefenses: 0,
       nextDefenseChanceMultiplier: 1,
-      lastAttemptTurn: 8,
+      lastAttemptTurn: 9,
     });
   });
 });

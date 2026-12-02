@@ -76,7 +76,7 @@ export function registerFortressSiegeAttempt(
   },
 ): FortressDefenseState {
   const hasRestedForSeason =
-    previous !== undefined && input.turnNumber - previous.lastAttemptTurn >= 6;
+    previous !== undefined && input.turnNumber - previous.lastAttemptTurn >= 7;
   const successfulDefenses = hasRestedForSeason ? 0 : (previous?.successfulDefenses ?? 0);
   return {
     towerCellId: input.towerCellId,
@@ -93,7 +93,7 @@ export function registerFortressDefenseSuccess(
   previous: FortressDefenseState,
   turnNumber: number,
 ): FortressDefenseState {
-  const hasRestedForSeason = turnNumber - previous.lastAttemptTurn >= 6;
+  const hasRestedForSeason = turnNumber - previous.lastAttemptTurn >= 7;
   const successfulDefenses = (hasRestedForSeason ? 0 : previous.successfulDefenses) + 1;
   return {
     ...previous,
