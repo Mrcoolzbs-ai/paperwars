@@ -1,0 +1,48 @@
+name: Format siege feature branch
+
+on:
+  push:
+    branches:
+      - feat/army-siege-towers
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: feat/army-siege-towers
+          token: \${{ secrets.GITHUB_TOKEN }}
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+          run_install: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+      - name: Format changed files
+        run: >-
+          pnpm exec prettier --write
+          packages/worker/src/baseline-ruleset.ts
+          packages/worker/src/siege-system.ts
+          tests/simulation/baseline-resolver.test.ts
+          tests/simulation/siege-system.test.ts
+      - name: Commit formatting
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Formatting already clean"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packages/worker/src/baseline-ruleset.ts packages/worker/src/siege-system.ts tests/simulation/baseline-resolver.test.ts tests/simulation/siege-system.test.ts
+          git commit -m "style(army): format siege implementation"
+          git push origin HEAD:feat/army-siege-towers
