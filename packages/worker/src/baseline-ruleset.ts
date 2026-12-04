@@ -2359,6 +2359,7 @@ export function createBaselineTurnResolver(): TurnResolver<
       const closeSiege = (
         status: 'aborted' | 'completed',
         completionReason: SiegeState['completionReason'],
+        finalProgressTurns?: number,
       ): void => {
         sieges = sieges.map((candidate) =>
           candidate.id === siege.id
@@ -2367,6 +2368,7 @@ export function createBaselineTurnResolver(): TurnResolver<
                 status,
                 completedAtTurn: snapshot.turnNumber,
                 lastProgressTurn: snapshot.turnNumber,
+                ...(finalProgressTurns !== undefined ? { progressTurns: finalProgressTurns } : {}),
                 ...(completionReason ? { completionReason } : {}),
               }
             : candidate,
@@ -2489,7 +2491,7 @@ export function createBaselineTurnResolver(): TurnResolver<
           lastAttemptTurn: snapshot.turnNumber,
         },
       ];
-      closeSiege('completed', 'tower_captured');
+      closeSiege('completed', 'tower_captured', progressTurns);
       emit(siege.id, attacker.id, 'tower.captured', {
         siegeId: siege.id,
         towerCellId: tower.id,
