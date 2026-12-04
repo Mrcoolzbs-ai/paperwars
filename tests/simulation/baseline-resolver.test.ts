@@ -252,8 +252,56 @@ describe('baseline turn resolver', () => {
     expect(retreat.nextState.countries[0]?.armies?.[0]).toMatchObject({
       x: 1,
       y: 3,
-      lastMovedFromX: 0,
+      lastMovedFromX: 1,
       lastMovedFromY: 2,
+    });
+  });
+
+  it('remembers the immediate previous tile when a move ends inside the tower ring', () => {
+    const state = createTowerSiegeState();
+    const approach = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000846', 'army_movement', {
+          x: 2,
+          y: 2,
+          armyId: 'tower-attacker',
+          path: [{ x: 1, y: 2 }, { x: 2, y: 2 }],
+        }),
+      ],
+      createRandom().source,
+    );
+    expect(approach.nextState.countries[0]?.armies?.[0]).toMatchObject({
+      x: 2,
+      y: 2,
+      lastMovedFromX: 1,
+      lastMovedFromY: 2,
+    });
+
+    const retreat = resolve(
+      approach.nextState as BaselineWorldState,
+      [
+        createOrder(
+          '40000000-0000-4000-8000-000000000847',
+          'army_movement',
+          {
+            x: 1,
+            y: 2,
+            armyId: 'tower-attacker',
+            path: [{ x: 1, y: 2 }],
+          },
+          2,
+        ),
+      ],
+      createRandom([], 2).source,
+    );
+    expect(retreat.orderResults[0]).toMatchObject({
+      status: 'accepted',
+      resultCode: 'ARMY_MOVED',
+    });
+    expect(retreat.nextState.countries[0]?.armies?.[0]).toMatchObject({
+      x: 1,
+      y: 2,
     });
   });
 
