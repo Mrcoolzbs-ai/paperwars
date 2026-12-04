@@ -171,7 +171,274 @@ function createSeasonState(
   };
 }
 
+function createTowerSiegeState(
+  armyPosition: { x: number; y: number } = { x: 0, y: 2 },
+): BaselineWorldState {
+  const base = createState('l'.repeat(25));
+  const army = {
+    id: 'tower-attacker',
+    name: 'Штурмовой отряд',
+    generalId: null,
+    unitIds: ['tower-unit'],
+    barracksCellId: 'tower-barracks',
+    x: armyPosition.x,
+    y: armyPosition.y,
+    size: 'light',
+    romanNumeral: 'I',
+    movementRange: 7,
+    formedAtTurn: 1,
+  } as ArmyState;
+  const attacker = {
+    ...base.countries[0]!,
+    units: [],
+    generals: [],
+    armies: [army],
+  };
+  const defender = {
+    ...base.countries[0]!,
+    id: 'enemy-country',
+    ownerUserId: 'enemy-owner',
+    name: 'Крепость',
+    cells: [
+      {
+        id: 'tower-cell',
+        x: 3,
+        y: 2,
+        population: 1,
+        buildingType: 'tower',
+      },
+    ],
+    units: [],
+    generals: [],
+    armies: [],
+  };
+  return { ...base, countries: [attacker, defender] };
+}
+
 describe('baseline turn resolver', () => {
+  it('blocks an army from passing through an enemy tower ring but permits the backtrack step', () => {
+    const state = createTowerSiegeState();
+    const bypass = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000841', 'army_movement', {
+          x: 2,
+          y: 3,
+          armyId: 'tower-attacker',
+          path: [
+            { x: 1, y: 2 },
+            { x: 2, y: 2 },
+            { x: 2, y: 3 },
+          ],
+        }),
+      ],
+      createRandom().source,
+    );
+    expect(bypass.orderResults[0]).toMatchObject({
+      status: 'rejected',
+      resultCode: 'ARMY_ROUTE_BLOCKED_BY_TOWER',
+    });
+
+    const retreat = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000842', 'army_movement', {
+          x: 1,
+          y: 3,
+          armyId: 'tower-attacker',
+          path: [
+            { x: 1, y: 2 },
+            { x: 2, y: 2 },
+            { x: 1, y: 2 },
+            { x: 1, y: 3 },
+          ],
+        }),
+      ],
+      createRandom().source,
+    );
+    expect(retreat.orderResults[0]).toMatchObject({
+      status: 'accepted',
+      resultCode: 'ARMY_MOVED',
+    });
+    expect(retreat.nextState.countries[0]?.armies?.[0]).toMatchObject({
+      x: 1,
+      y: 3,
+      lastMovedFromX: 1,
+      lastMovedFromY: 2,
+    });
+  });
+
+  it('remembers the immediate previous tile when a move ends inside the tower ring', () => {
+    const state = createTowerSiegeState();
+    const approach = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000846', 'army_movement', {
+          x: 2,
+          y: 2,
+          armyId: 'tower-attacker',
+          path: [
+            { x: 1, y: 2 },
+            { x: 2, y: 2 },
+          ],
+        }),
+      ],
+      createRandom().source,
+    );
+    expect(approach.nextState.countries[0]?.armies?.[0]).toMatchObject({
+      x: 2,
+      y: 2,
+      lastMovedFromX: 1,
+      lastMovedFromY: 2,
+    });
+
+    const retreat = resolve(
+      approach.nextState as BaselineWorldState,
+      [
+        createOrder(
+          '40000000-0000-4000-8000-000000000847',
+          'army_movement',
+          {
+            x: 1,
+            y: 2,
+            armyId: 'tower-attacker',
+            path: [{ x: 1, y: 2 }],
+          },
+          2,
+        ),
+      ],
+      createRandom([], 2).source,
+    );
+    expect(retreat.orderResults[0]).toMatchObject({
+      status: 'accepted',
+      resultCode: 'ARMY_MOVED',
+    });
+    expect(retreat.nextState.countries[0]?.armies?.[0]).toMatchObject({
+      x: 1,
+      y: 2,
+    });
+  });
+
+  it('starts an enemy tower siege when an army reaches the tower cell', () => {
+    const state = createTowerSiegeState();
+    const result = resolve(
+      state,
+      [
+        createOrder('40000000-0000-4000-8000-000000000843', 'army_movement', {
+          x: 3,
+          y: 2,
+          armyId: 'tower-attacker',
+          path: [
+            { x: 1, y: 2 },
+            { x: 2, y: 2 },
+            { x: 3, y: 2 },
+          ],
+        }),
+      ],
+      createRandom([1]).source,
+    );
+    expect(result.orderResults[0]).toMatchObject({
+      status: 'accepted',
+      resultCode: 'ARMY_MOVED',
+      data: { siegeTurns: 3 },
+    });
+    expect(result.nextState.sieges?.[0]).toMatchObject({
+      towerCellId: 'tower-cell',
+      requiredTurns: 3,
+      progressTurns: 1,
+      status: 'active',
+    });
+    expect(result.events.find((event) => event.type === 'siege.started')?.payload).toMatchObject({
+      towerCellId: 'tower-cell',
+      durationD3: 1,
+      requiredTurns: 3,
+    });
+  });
+
+  it('captures a tower after its one-time d3+2 siege duration and transfers the cell', () => {
+    const start = resolve(
+      createTowerSiegeState(),
+      [
+        createOrder('40000000-0000-4000-8000-000000000844', 'army_movement', {
+          x: 3,
+          y: 2,
+          armyId: 'tower-attacker',
+          path: [
+            { x: 1, y: 2 },
+            { x: 2, y: 2 },
+            { x: 3, y: 2 },
+          ],
+        }),
+      ],
+      createRandom([1]).source,
+    );
+    const second = resolve(start.nextState as BaselineWorldState, [], createRandom([], 2).source);
+    const third = resolve(second.nextState as BaselineWorldState, [], createRandom([], 3).source);
+
+    expect(start.nextState.sieges?.[0]?.requiredTurns).toBe(3);
+    expect(second.nextState.sieges?.[0]).toMatchObject({ progressTurns: 2, status: 'active' });
+    expect(third.nextState.sieges?.[0]).toMatchObject({
+      progressTurns: 3,
+      status: 'completed',
+      completionReason: 'tower_captured',
+    });
+    expect(third.nextState.countries[0]?.cells).toContainEqual(
+      expect.objectContaining({ id: 'tower-cell', buildingType: 'tower' }),
+    );
+    expect(third.nextState.countries[1]?.cells).not.toContainEqual(
+      expect.objectContaining({ id: 'tower-cell' }),
+    );
+    expect(third.events.find((event) => event.type === 'tower.captured')?.payload).toMatchObject({
+      cellId: 'tower-cell',
+      attackerCountryId: countryId,
+      defenderCountryId: 'enemy-country',
+    });
+  });
+
+  it('can start a siege from an adjacent cell and pauses progress while a defender holds the tower', () => {
+    const state = createTowerSiegeState({ x: 2, y: 2 });
+    const defender = {
+      ...state.countries[1]!,
+      armies: [
+        {
+          id: 'tower-defender',
+          name: 'Защитники',
+          generalId: null,
+          unitIds: ['defender-unit'],
+          barracksCellId: 'defender-barracks',
+          x: 3,
+          y: 2,
+          size: 'light',
+          romanNumeral: 'I',
+          movementRange: 7,
+          formedAtTurn: 1,
+        } as ArmyState,
+      ],
+    };
+    const guarded = { ...state, countries: [state.countries[0]!, defender] };
+    const result = resolve(
+      guarded,
+      [
+        createOrder('40000000-0000-4000-8000-000000000845', 'siege', {
+          x: 3,
+          y: 2,
+          armyId: 'tower-attacker',
+        }),
+      ],
+      createRandom([2]).source,
+    );
+    expect(result.orderResults[0]).toMatchObject({
+      status: 'accepted',
+      resultCode: 'SIEGE_STARTED',
+      data: { requiredTurns: 4 },
+    });
+    expect(result.nextState.sieges?.[0]).toMatchObject({
+      requiredTurns: 4,
+      progressTurns: 0,
+      status: 'active',
+    });
+  });
+
   it('moves an army along a validated land route and emits an army.moved event', () => {
     const base = createState('l'.repeat(25));
     const army = {

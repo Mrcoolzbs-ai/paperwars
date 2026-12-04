@@ -82,6 +82,9 @@ export interface ArmyState {
   readonly romanNumeral: 'I' | 'II' | 'III' | 'IV';
   readonly movementRange: 7 | 5 | 3 | 1;
   readonly formedAtTurn: number;
+  /** Previous cell, used to enforce retreat-only movement inside an enemy tower's control ring. */
+  readonly lastMovedFromX?: number;
+  readonly lastMovedFromY?: number;
   /** A routed army cannot be engaged until this turn has passed. */
   readonly fledUntilTurn?: number;
   /** Automatic retreat destination; the worker advances the army each turn. */

@@ -560,6 +560,50 @@ async function persistWorldProjectionEvent(
     return;
   }
 
+  if (event.type === 'tower.captured') {
+    const cellId = projectionString(payload, 'cellId');
+    const defenderCountryId = projectionString(payload, 'defenderCountryId');
+    const attackerCountryId = projectionString(payload, 'attackerCountryId');
+    const tower = await client.query(
+      `DELETE FROM country_buildings
+       WHERE campaign_id = $1 AND country_id = $2 AND cell_id = $3
+         AND building_type = 'tower'`,
+      [campaignId, defenderCountryId, cellId],
+    );
+    if (tower.rowCount !== 1) {
+      throw new TurnWorkerInvariantError(
+        'A tower capture event references a cell without a defender-owned tower',
+      );
+    }
+    const coreTerritory = await client.query<{ id: string }>(
+      `SELECT id FROM country_territories
+       WHERE campaign_id = $1 AND country_id = $2 AND territory_type = 'core'
+       LIMIT 1`,
+      [campaignId, attackerCountryId],
+    );
+    const territoryId = coreTerritory.rows[0]?.id;
+    if (territoryId === undefined) {
+      throw new TurnWorkerInvariantError('A tower capture target country has no core territory');
+    }
+    const ownership = await client.query(
+      `UPDATE country_cells
+       SET country_id = $3, territory_id = $4
+       WHERE campaign_id = $1 AND country_id = $2 AND cell_id = $5`,
+      [campaignId, defenderCountryId, attackerCountryId, territoryId, cellId],
+    );
+    if (ownership.rowCount !== 1) {
+      throw new TurnWorkerInvariantError(
+        'A tower capture event references a cell not owned by its defending country',
+      );
+    }
+    await client.query(
+      `INSERT INTO country_buildings (campaign_id, country_id, cell_id, building_type)
+       VALUES ($1, $2, $3, 'tower')`,
+      [campaignId, attackerCountryId, cellId],
+    );
+    return;
+  }
+
   if (event.type === 'colony.removed') {
     const countryId = projectionString(payload, 'countryId');
     const territoryId = projectionString(payload, 'territoryId');
