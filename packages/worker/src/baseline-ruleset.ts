@@ -1261,7 +1261,13 @@ export function createBaselineTurnResolver(): TurnResolver<
         }
         country.armies = country.armies.map((candidate) =>
           candidate.id === army.id
-            ? { ...candidate, x, y, lastMovedFromX: origin.x, lastMovedFromY: origin.y }
+            ? {
+                ...candidate,
+                x,
+                y,
+                lastMovedFromX: route.length > 1 ? route[route.length - 2]!.x : origin.x,
+                lastMovedFromY: route.length > 1 ? route[route.length - 2]!.y : origin.y,
+              }
             : candidate,
         );
         movedArmies.add(army.id);
