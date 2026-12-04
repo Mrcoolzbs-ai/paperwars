@@ -23,13 +23,7 @@ describe('tower control and fortress defense state', () => {
     expect(canMoveWithinTowerControl(current, tower, backtrack, tower, true)).toBe(true);
     expect(canMoveWithinTowerControl(current, tower, backtrack, tower, false)).toBe(false);
     expect(canMoveWithinTowerControl(current, { x: 2, y: 1 }, null, tower, false)).toBe(false);
-    expect(canMoveWithinTowerControl(
-      current,
-      { x: 2, y: 3 },
-      backtrack,
-      tower,
-      false,
-    )).toBe(false);
+    expect(canMoveWithinTowerControl(current, { x: 2, y: 3 }, backtrack, tower, false)).toBe(false);
   });
 
   it('halves the next-defense chance multiplier after each successful defense', () => {

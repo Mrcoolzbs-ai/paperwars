@@ -14,7 +14,8 @@ export interface SiegeState {
   readonly lastProgressTurn: number | null;
   readonly status: SiegeStatus;
   readonly completedAtTurn?: number;
-  readonly completionReason?: 'tower_captured' | 'attacker_left' | 'attacker_defeated' | 'tower_missing';
+  readonly completionReason?:
+    'tower_captured' | 'attacker_left' | 'attacker_defeated' | 'tower_missing';
 }
 
 export interface FortressDefenseState {

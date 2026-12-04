@@ -533,11 +533,10 @@ export function createBaselineTurnResolver(): TurnResolver<
       if (
         sieges.some((siege) => siege.status === 'active' && siege.towerCellId === tower.id) ||
         sieges.some((siege) => siege.status === 'active' && siege.attackerArmyId === army.id)
-      ) return null;
+      )
+        return null;
 
-      const previousDefense = fortressDefenses.find(
-        (defense) => defense.towerCellId === tower.id,
-      );
+      const previousDefense = fortressDefenses.find((defense) => defense.towerCellId === tower.id);
       const defenseState = registerFortressSiegeAttempt(previousDefense, {
         towerCellId: tower.id,
         x: tower.x,
@@ -940,11 +939,13 @@ export function createBaselineTurnResolver(): TurnResolver<
 
       if (order.type === 'siege') {
         const armyId = order.payload['armyId'];
-        const army = typeof armyId === 'string'
-          ? country.armies.find((candidate) => candidate.id === armyId)
-          : undefined;
+        const army =
+          typeof armyId === 'string'
+            ? country.armies.find((candidate) => candidate.id === armyId)
+            : undefined;
         const defender = countries.find(
-          (candidate) => candidate.id !== country.id &&
+          (candidate) =>
+            candidate.id !== country.id &&
             candidate.cells.some(
               (cell) => cell.x === x && cell.y === y && cell.buildingType === 'tower',
             ),
@@ -1106,7 +1107,7 @@ export function createBaselineTurnResolver(): TurnResolver<
                 : null
               : routeIndex === 1
                 ? { x: army.x, y: army.y }
-                : route[routeIndex - 2] ?? null;
+                : (route[routeIndex - 2] ?? null);
           const enemyTowers = countries.flatMap((candidate) =>
             candidate.id === country.id
               ? []
@@ -1124,7 +1125,8 @@ export function createBaselineTurnResolver(): TurnResolver<
           if (visitedRouteCells.has(key) && !isTowerBacktrack) {
             routeError = {
               code: 'INVALID_ARMY_ROUTE',
-              message: 'Маршрут не должен проходить через одну клетку повторно, кроме шага назад от башни.',
+              message:
+                'Маршрут не должен проходить через одну клетку повторно, кроме шага назад от башни.',
             };
             break;
           }
@@ -1140,12 +1142,19 @@ export function createBaselineTurnResolver(): TurnResolver<
             break;
           }
           for (const tower of enemyTowers) {
-            if (!canMoveWithinTowerControl(
-              { x: previousX, y: previousY }, point, backtrack, tower, isDestination,
-            )) {
+            if (
+              !canMoveWithinTowerControl(
+                { x: previousX, y: previousY },
+                point,
+                backtrack,
+                tower,
+                isDestination,
+              )
+            ) {
               routeError = {
                 code: 'ARMY_ROUTE_BLOCKED_BY_TOWER',
-                message: 'В радиусе башни можно отступить на предыдущую клетку или войти на саму башню, но нельзя пройти мимо.',
+                message:
+                  'В радиусе башни можно отступить на предыдущую клетку или войти на саму башню, но нельзя пройти мимо.',
               };
               break;
             }
@@ -1221,7 +1230,8 @@ export function createBaselineTurnResolver(): TurnResolver<
           continue;
         }
         const destinationTowerOwner = countries.find(
-          (candidate) => candidate.id !== country.id &&
+          (candidate) =>
+            candidate.id !== country.id &&
             candidate.cells.some(
               (cell) => cell.x === x && cell.y === y && cell.buildingType === 'tower',
             ),
@@ -1231,7 +1241,9 @@ export function createBaselineTurnResolver(): TurnResolver<
         );
         if (
           destinationTower &&
-          sieges.some((siege) => siege.status === 'active' && siege.towerCellId === destinationTower.id)
+          sieges.some(
+            (siege) => siege.status === 'active' && siege.towerCellId === destinationTower.id,
+          )
         ) {
           orderResults.push(
             rejection(order.id, 'SIEGE_ALREADY_ACTIVE', 'Эта башня уже находится в осаде.'),
@@ -1305,7 +1317,9 @@ export function createBaselineTurnResolver(): TurnResolver<
             movementCost,
             movementRange: army.movementRange,
             season: seasonInfo.season,
-            ...(automaticSiege ? { siegeId: automaticSiege.id, siegeTurns: automaticSiege.requiredTurns } : {}),
+            ...(automaticSiege
+              ? { siegeId: automaticSiege.id, siegeTurns: automaticSiege.requiredTurns }
+              : {}),
           },
         });
         continue;
@@ -2331,7 +2345,8 @@ export function createBaselineTurnResolver(): TurnResolver<
     }
 
     const activeBattleArmyIdsAfterPhase = new Set(
-      battles.filter((battle) => battle.status === 'active')
+      battles
+        .filter((battle) => battle.status === 'active')
         .flatMap((battle) => battle.sides.map((side) => side.armyId)),
     );
     for (const siege of sieges.filter((item) => item.status === 'active')) {
@@ -2361,7 +2376,10 @@ export function createBaselineTurnResolver(): TurnResolver<
       if (!attacker || !defender || !tower) {
         closeSiege('aborted', 'tower_missing');
         emit(siege.id, siege.attackerCountryId, 'siege.aborted', {
-          siegeId: siege.id, towerCellId: siege.towerCellId, x: siege.x, y: siege.y,
+          siegeId: siege.id,
+          towerCellId: siege.towerCellId,
+          x: siege.x,
+          y: siege.y,
           reason: 'tower_missing',
         });
         continue;
@@ -2377,10 +2395,9 @@ export function createBaselineTurnResolver(): TurnResolver<
       }
 
       const armyStillAtTower = Boolean(
-        army && (
-          (army.x === tower.x && army.y === tower.y) ||
-          isWithinTowerControlRadius(army.x, army.y, tower.x, tower.y)
-        ),
+        army &&
+        ((army.x === tower.x && army.y === tower.y) ||
+          isWithinTowerControlRadius(army.x, army.y, tower.x, tower.y)),
       );
       if (
         !army ||
@@ -2392,8 +2409,11 @@ export function createBaselineTurnResolver(): TurnResolver<
         const previousDefense =
           fortressDefenses.find((item) => item.towerCellId === siege.towerCellId) ??
           registerFortressSiegeAttempt(undefined, {
-            towerCellId: siege.towerCellId, x: tower.x, y: tower.y,
-            defenderCountryId: defender.id, turnNumber: siege.startedAtTurn,
+            towerCellId: siege.towerCellId,
+            x: tower.x,
+            y: tower.y,
+            defenderCountryId: defender.id,
+            turnNumber: siege.startedAtTurn,
           });
         const defense = registerFortressDefenseSuccess(previousDefense, snapshot.turnNumber);
         fortressDefenses = [
@@ -2403,7 +2423,10 @@ export function createBaselineTurnResolver(): TurnResolver<
         const reason = army ? 'attacker_left' : 'attacker_defeated';
         closeSiege('aborted', reason);
         emit(siege.id, defender.id, 'fortress.defended', {
-          siegeId: siege.id, towerCellId: siege.towerCellId, x: tower.x, y: tower.y,
+          siegeId: siege.id,
+          towerCellId: siege.towerCellId,
+          x: tower.x,
+          y: tower.y,
           defenderCountryId: defender.id,
           successfulDefenses: defense.successfulDefenses,
           nextDefenseChanceMultiplier: defense.nextDefenseChanceMultiplier,
@@ -2435,14 +2458,21 @@ export function createBaselineTurnResolver(): TurnResolver<
             : candidate,
         );
         emit(siege.id, siege.attackerCountryId, 'siege.progressed', {
-          siegeId: siege.id, towerCellId: siege.towerCellId, x: tower.x, y: tower.y,
-          progressTurns, requiredTurns: siege.requiredTurns,
+          siegeId: siege.id,
+          towerCellId: siege.towerCellId,
+          x: tower.x,
+          y: tower.y,
+          progressTurns,
+          requiredTurns: siege.requiredTurns,
         });
         continue;
       }
 
-      const { territoryId: _oldTerritoryId, territoryType: _oldTerritoryType, ...capturedCell } =
-        tower;
+      const {
+        territoryId: _oldTerritoryId,
+        territoryType: _oldTerritoryType,
+        ...capturedCell
+      } = tower;
       defender.cells = defender.cells.filter((cell) => cell.id !== tower.id);
       attacker.cells = [...attacker.cells, { ...capturedCell, territoryType: 'core' }];
       ownership.delete(coordinateKey(tower.x, tower.y));
@@ -2450,22 +2480,37 @@ export function createBaselineTurnResolver(): TurnResolver<
       fortressDefenses = [
         ...fortressDefenses.filter((item) => item.towerCellId !== tower.id),
         {
-          towerCellId: tower.id, x: tower.x, y: tower.y, defenderCountryId: attacker.id,
-          successfulDefenses: 0, nextDefenseChanceMultiplier: 1,
+          towerCellId: tower.id,
+          x: tower.x,
+          y: tower.y,
+          defenderCountryId: attacker.id,
+          successfulDefenses: 0,
+          nextDefenseChanceMultiplier: 1,
           lastAttemptTurn: snapshot.turnNumber,
         },
       ];
       closeSiege('completed', 'tower_captured');
       emit(siege.id, attacker.id, 'tower.captured', {
-        siegeId: siege.id, towerCellId: tower.id, cellId: tower.id,
-        x: tower.x, y: tower.y, attackerCountryId: attacker.id,
-        defenderCountryId: defender.id, armyId: siege.attackerArmyId,
+        siegeId: siege.id,
+        towerCellId: tower.id,
+        cellId: tower.id,
+        x: tower.x,
+        y: tower.y,
+        attackerCountryId: attacker.id,
+        defenderCountryId: defender.id,
+        armyId: siege.attackerArmyId,
         population: tower.population,
       });
       emit(siege.id, attacker.id, 'siege.completed', {
-        siegeId: siege.id, towerCellId: tower.id, x: tower.x, y: tower.y,
-        attackerCountryId: attacker.id, defenderCountryId: defender.id,
-        completedAtTurn: snapshot.turnNumber, progressTurns, requiredTurns: siege.requiredTurns,
+        siegeId: siege.id,
+        towerCellId: tower.id,
+        x: tower.x,
+        y: tower.y,
+        attackerCountryId: attacker.id,
+        defenderCountryId: defender.id,
+        completedAtTurn: snapshot.turnNumber,
+        progressTurns,
+        requiredTurns: siege.requiredTurns,
       });
     }
 
